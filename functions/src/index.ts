@@ -600,6 +600,52 @@ export const listBookings = onCall({ region, enforceAppCheck: false }, async (re
   return { bookings: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
 });
 
+const BookingUpdateInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  bookingId: z.string().min(1).max(128),
+  action: z.enum(["confirm", "reject", "cancel", "reschedule"]),
+  startsAt: z.string().datetime({ offset: true }).optional()
+});
+
+export const updateBooking = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = BookingUpdateInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Booking update details are invalid.");
+  const { tenantId, bookingId, action, startsAt } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot update bookings.");
+  await requireGeneralWorkflowTenant(tenantId);
+  if (action === "reschedule" && (!startsAt || new Date(startsAt).getTime() <= Date.now())) {
+    throw new HttpsError("invalid-argument", "Choose a future date and time to reschedule.");
+  }
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const bookingRef = tenantRef.collection("bookings").doc(bookingId);
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const snap = await tx.get(bookingRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Booking was not found.");
+    const current = String(snap.get("status") ?? "requested");
+    if (action === "confirm" && current !== "requested") throw new HttpsError("failed-precondition", "Only requested bookings can be confirmed.");
+    if (action === "reject" && current !== "requested") throw new HttpsError("failed-precondition", "Only requested bookings can be rejected.");
+    if (action === "cancel" && !["requested", "confirmed"].includes(current)) throw new HttpsError("failed-precondition", "This booking cannot be cancelled in its current state.");
+    if (action === "reschedule" && current !== "confirmed") throw new HttpsError("failed-precondition", "Only confirmed bookings can be rescheduled.");
+    const nextStatus = action === "confirm" ? "confirmed" : action === "reject" ? "rejected" : action === "cancel" ? "cancelled" : "confirmed";
+    const update: Record<string, unknown> = {
+      status: nextStatus, updatedBy: uid, updatedAt: FieldValue.serverTimestamp()
+    };
+    if (action === "reschedule") update.startsAt = new Date(startsAt!);
+    tx.update(bookingRef, update);
+    tx.create(auditRef, {
+      action: `booking.${action}`, actorUid: uid, targetId: bookingId,
+      previousStatus: current, nextStatus,
+      ...(action === "reschedule" ? { startsAt: new Date(startsAt!) } : {}),
+      createdAt: FieldValue.serverTimestamp()
+    });
+    return { id: bookingId, status: nextStatus, action };
+  });
+});
+
+
 
 const ExpenseInput = z.object({
   tenantId: z.string().min(10).max(128),
