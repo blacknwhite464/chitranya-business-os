@@ -26,7 +26,8 @@ export default function CrmBookingsPage() {
   const [startsAt, setStartsAt] = useState("");
   const [duration, setDuration] = useState("60");
   const [bookingNote, setBookingNote] = useState("");
-  const [rescheduleTimes, setRescheduleTimes] = useState<Record<string,string>>({});\n  const [busy, setBusy] = useState(false);
+  const [rescheduleTimes, setRescheduleTimes] = useState<Record<string,string>>({});
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
