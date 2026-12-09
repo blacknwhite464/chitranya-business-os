@@ -20,14 +20,14 @@ function startOfNepalDay(value: string) { return new Date(value + "T00:00:00+05:
 
 export default function CalendarPage() {
   const [tenantId, setTenantId] = useState("");
-  const [from, setFrom] = useState(dateInput(new Date()));
-  const [to, setTo] = useState(dateInput(new Date(Date.now() + 7 * 86400000)));
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [data, setData] = useState<CalendarData>({ bookings: [], staff: [] });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setTenantId(new URLSearchParams(window.location.search).get("tenantId") ?? ""));
+    const frame = window.requestAnimationFrame(() => { setTenantId(new URLSearchParams(window.location.search).get("tenantId") ?? ""); setFrom(dateInput(new Date())); setTo(dateInput(new Date(Date.now() + 7 * 86400000))); });
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
