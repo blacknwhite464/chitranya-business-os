@@ -76,4 +76,7 @@ See `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md` and `docs/ROADMAP.md`.
 
 
 ## Staff calendar
-The early test workflow includes a tenant-scoped staff calendar for booking windows, active team member assignment, and server-side prevention of overlapping bookings for the same staff member. Staff shifts, leave, working hours, and production-grade availability rules are not yet included. Expense reports use the recorded expense date rather than the expense creation timestamp.\n\n## Tenant module configuration\nWorkspace owners can load their workspace configuration and enable or disable supported modules. Server-side validation limits each workspace to the module set allowed by its business template and writes an audit event. Vertical workflow names are a catalogue of planned capabilities; not every vertical workflow has a dedicated production-ready screen yet.
+The early test workflow includes a tenant-scoped staff calendar for booking windows, active team member assignment, and server-side prevention of overlapping bookings for the same staff member. Staff shifts, leave, working hours, and production-grade availability rules are not yet included. Expense reports use the recorded expense date rather than the expense creation timestamp.
+
+## Tenant module configuration
+Workspace owners can load their workspace configuration and enable or disable supported modules. Server-side validation limits each workspace to the module set allowed by its business template and writes an audit event. Vertical workflow names are a catalogue of planned capabilities; not every vertical workflow has a dedicated production-ready screen yet.
