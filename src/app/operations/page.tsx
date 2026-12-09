@@ -22,6 +22,8 @@ export default function OperationsPage() {
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("0");
   const [stock, setStock] = useState("0");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"manager" | "staff" | "accountant" | "viewer">("staff");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -46,6 +48,23 @@ export default function OperationsPage() {
       setMessage(`${result.data.records.length} records loaded.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load records.");
+    } finally { setBusy(false); }
+  }
+
+  async function inviteMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!functions || !auth?.currentUser?.emailVerified || !tenantId.trim()) {
+      setMessage("Sign in with a verified email and enter a valid workspace ID.");
+      return;
+    }
+    setBusy(true); setMessage("");
+    try {
+      const invite = httpsCallable<{tenantId:string;email:string;role:"manager"|"staff"|"accountant"|"viewer"}, {ok:boolean}>(functions, "inviteTenantMember");
+      await invite({ tenantId: tenantId.trim(), email: inviteEmail.trim(), role: inviteRole });
+      setInviteEmail("");
+      setMessage("Team member added. They can now open this workspace after signing in.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not add team member.");
     } finally { setBusy(false); }
   }
 
@@ -82,6 +101,15 @@ export default function OperationsPage() {
       <button className="secondary-button" type="button" disabled={busy} onClick={() => void loadRecords()}>{busy ? "Please wait…" : "Load records"}</button>
     </section>
     {message && <div className="notice" role="status">{message}</div>}
+    <section className="panel" style={{marginTop:16}}>
+      <h2>Add a team member</h2>
+      <p className="muted">The person must already have a verified CHITRANYA BUSINESS OS account. Access is checked by the server.</p>
+      <form className="stack" onSubmit={inviteMember}>
+        <label>Account email<input required type="email" maxLength={160} value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} placeholder="staff@example.com" /></label>
+        <label>Workspace role<select value={inviteRole} onChange={event => setInviteRole(event.target.value as typeof inviteRole)}><option value="staff">Staff — create and edit records</option><option value="accountant">Accountant — view access (billing tools pending)</option><option value="viewer">Viewer — read-only</option><option value="manager">Manager — manage staff and records (owner only)</option></select></label>
+        <button className="secondary-button" type="submit" disabled={busy}>{busy ? "Please wait…" : "Add team member"}</button>
+      </form>
+    </section>
     <section className="panel" style={{marginTop:16}}>
       <h2>Add {collection === "catalogueItems" ? "product or service" : "customer contact"}</h2>
       <form className="stack" onSubmit={saveRecord}>
