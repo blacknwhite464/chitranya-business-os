@@ -60,7 +60,8 @@ test("server-owned sales, stock movements and audit logs cannot be written direc
   await assertFails(setDoc(doc(db, "tenants/alpha/stockMovements/fake-movement"), { quantity: -1 }));
   await assertFails(setDoc(doc(db, "tenants/alpha/auditLogs/fake-log"), { action: "forged" }));
   await assertFails(setDoc(doc(db, "tenants/alpha/purchases/fake-purchase"), { total: 500 }));
-  await assertFails(setDoc(doc(db, "tenants/alpha/suppliers/fake-supplier"), { name: "Forged Supplier" }));\n  await assertFails(setDoc(doc(db, "tenants/alpha/expenses/fake-expense"), { amount: 100 }));
+  await assertFails(setDoc(doc(db, "tenants/alpha/suppliers/fake-supplier"), { name: "Forged Supplier" }));
+  await assertFails(setDoc(doc(db, "tenants/alpha/expenses/fake-expense"), { amount: 100 }));
   for (const collection of ["sales", "stockMovements", "auditLogs", "purchases", "suppliers", "crmContacts", "bookings", "expenses"]) {
     await assertFails(setDoc(doc(db, `tenants/alpha/${collection}/fake-parent/entries/fake-child`), { forged: true }));
   }
