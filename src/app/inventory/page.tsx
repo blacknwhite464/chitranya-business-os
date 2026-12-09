@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";\nimport type { FormEvent } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, firebaseConfigured, functions } from "@/lib/firebase";
@@ -8,13 +8,13 @@ import { auth, firebaseConfigured, functions } from "@/lib/firebase";
 type Product = { id:string; name:string; sku?:string; price?:number; stock?:number };
 type Supplier = { id:string; name:string; phone?:string; email?:string; address?:string };
 type Purchase = { id:string; supplierName:string; invoiceNumber?:string; total?:number; createdAt?:unknown; items?:Array<{name:string;quantity:number;unitCost:number}> };
-type Line = { productId:string; name:string; quantity:number; unitCost:number; stock:number };
+type Line = { productId:string; name:string; quantity:number; unitCost:number; stock:number };\ntype Movement = { id:string; productName?:string; type:string; quantity:number; reason?:string };
 
 export default function InventoryPage() {
   const [tenantId,setTenantId]=useState("");
   const [products,setProducts]=useState<Product[]>([]);
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
-  const [purchases,setPurchases]=useState<Purchase[]>([]);
+  const [purchases,setPurchases]=useState<Purchase[]>([]);\n  const [movements,setMovements]=useState<Movement[]>([]);\n  const [adjustProductId,setAdjustProductId]=useState("");\n  const [adjustDirection,setAdjustDirection]=useState<"increase"|"decrease">("increase");\n  const [adjustQuantity,setAdjustQuantity]=useState("1");\n  const [adjustReason,setAdjustReason]=useState("");\n  const [adjustAttempt,setAdjustAttempt]=useState<{signature:string;key:string}|null>(null);
   const [supplierId,setSupplierId]=useState("");
   const [supplierName,setSupplierName]=useState("");
   const [invoiceNumber,setInvoiceNumber]=useState("");
@@ -47,7 +47,7 @@ export default function InventoryPage() {
     finally{setBusy(false);}
   }
 
-  async function saveSupplier(event:React.FormEvent<HTMLFormElement>){
+  async function saveSupplier(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(!functions||!tenantId.trim())return;
     setBusy(true);setMessage("");
@@ -70,7 +70,7 @@ export default function InventoryPage() {
     setMessage("");
   }
 
-  async function receiveStock(){
+  async function adjustStock(){\n    if(!functions||!auth?.currentUser?.emailVerified||!tenantId.trim()||!adjustProductId||adjustReason.trim().length<3){setMessage("Choose a product and enter a reason of at least 3 characters.");return;}\n    const qty=Number(adjustQuantity);if(!Number.isSafeInteger(qty)||qty<1){setMessage("Adjustment quantity must be a positive whole number.");return;}\n    setBusy(true);setMessage("");\n    try{\n      const adjust=httpsCallable<{tenantId:string;idempotencyKey:string;productId:string;direction:"increase"|"decrease";quantity:number;reason:string},{movementId:string;replayed:boolean}>(functions,"adjustStock");\n      const signature=JSON.stringify({tenantId:tenantId.trim(),productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});\n      const key=adjustAttempt?.signature===signature?adjustAttempt.key:crypto.randomUUID();setAdjustAttempt({signature,key});\n      await adjust({tenantId:tenantId.trim(),idempotencyKey:key,productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});\n      setAdjustAttempt(null);setAdjustReason("");setMessage("Stock adjustment saved with audit record.");await loadData();\n    }catch(error){setMessage(error instanceof Error?error.message:"Stock adjustment failed.");}\n    finally{setBusy(false);}\n  }\n\n  async function receiveStock(){
     if(!functions||!auth?.currentUser?.emailVerified||!tenantId.trim()||lines.length===0||supplierName.trim().length<2){setMessage("Choose a supplier and add at least one product.");return;}
     setBusy(true);setMessage("");
     try{
@@ -114,6 +114,13 @@ export default function InventoryPage() {
       <div className="pos-total"><span>Purchase total</span><strong>NPR {total.toLocaleString("en-NP",{minimumFractionDigits:2})}</strong></div>
       <button className="primary-button" disabled={busy||lines.length===0||supplierName.trim().length<2} onClick={()=>void receiveStock()}>{busy?"Processing…":"Receive stock & save purchase"}</button>
     </section>
+    <section className="panel stack" style={{marginTop:16}}><h2>Stock adjustment</h2><p className="muted">Only workspace owners and managers can adjust stock. Every adjustment requires a reason and creates an immutable movement and audit entry.</p>
+      <label>Product<select value={adjustProductId} onChange={e=>setAdjustProductId(e.target.value)}><option value="">Select product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · current stock {p.stock??0}</option>)}</select></label>
+      <div className="grid"><label>Adjustment<select value={adjustDirection} onChange={e=>setAdjustDirection(e.target.value as typeof adjustDirection)}><option value="increase">Increase stock</option><option value="decrease">Decrease stock</option></select></label><label>Quantity<input type="number" min="1" step="1" value={adjustQuantity} onChange={e=>setAdjustQuantity(e.target.value)}/></label></div>
+      <label>Reason<input required minLength={3} maxLength={240} value={adjustReason} onChange={e=>setAdjustReason(e.target.value)} placeholder="e.g. physical stock count correction"/></label>
+      <button type="button" className="secondary-button" disabled={busy||!adjustProductId||adjustReason.trim().length<3} onClick={()=>void adjustStock()}>Save stock adjustment</button>
+    </section>
+    <section className="workspace-list"><h2>Recent stock movements</h2>{movements.map(m=><article className="type-card" key={m.id}><strong>{m.productName||"Product"} · {m.quantity>0?"+":""}{m.quantity}</strong><span>{m.type.replaceAll("_"," ")} · {m.reason||"Recorded movement"}</span><small>{m.id}</small></article>)}{movements.length===0&&<p className="muted">No stock movements loaded.</p>}</section>
     <section className="workspace-list"><h2>Recent purchases</h2>{purchases.map(p=><article className="type-card" key={p.id}><strong>{p.supplierName} · NPR {Number(p.total??0).toLocaleString("en-NP",{minimumFractionDigits:2})}</strong><span>{p.invoiceNumber||"No supplier invoice"} · {(p.items??[]).length} product line(s)</span><small>{p.id}</small></article>)}{purchases.length===0&&<p className="muted">No purchases loaded.</p>}</section>
     <div className="notice">Important: this is a basic stock-receiving workflow, not a full accounting or VAT purchase ledger. Clinic, pharmacy and school purchases are blocked until batch/expiry and privacy controls are ready. Test with non-sensitive inventory only.</div>
     <p className="footer"><Link href="/operations">← Operations</Link> · <Link href="/pos">Point of Sale</Link> · <Link href="/workspace">My workspaces</Link></p>
