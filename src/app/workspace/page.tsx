@@ -46,16 +46,17 @@ export default function WorkspacePage() {
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!auth) return;
+    const firebaseAuth = auth;
+    if (!firebaseAuth) return;
     setBusy(true); setMessage("");
     try {
       if (mode === "register") {
-        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const credential = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
         await sendEmailVerification(credential.user);
-        await signOut(auth);
+        await signOut(firebaseAuth);
         setMessage("Account created. Check your email and verify it before signing in.");
       } else {
-        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
         await credential.user.reload();
         if (!credential.user.emailVerified) {
           await sendEmailVerification(credential.user);
