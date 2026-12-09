@@ -676,13 +676,12 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
       const duration = Number(snap.get("durationMinutes") ?? 60);
       const nextEnd = new Date(nextStart.getTime() + duration * 60000);
       const conflictQuery = tenantRef.collection("bookings")
-        .where("assignedStaffUid", "==", targetStaffUid)
         .where("startsAt", ">=", new Date(nextStart.getTime() - 24 * 60 * 60000))
         .where("startsAt", "<", nextEnd)
         .limit(100);
       const conflicts = await tx.get(conflictQuery);
       const hasConflict = conflicts.docs.some(other => {
-        if (other.id === bookingId || !["requested", "confirmed"].includes(String(other.get("status")))) return false;
+        if (other.id === bookingId || other.get("assignedStaffUid") !== targetStaffUid || !["requested", "confirmed"].includes(String(other.get("status")))) return false;
         const otherStart = other.get("startsAt")?.toDate?.();
         if (!otherStart) return false;
         const otherEnd = new Date(otherStart.getTime() + Number(other.get("durationMinutes") ?? 60) * 60000);
