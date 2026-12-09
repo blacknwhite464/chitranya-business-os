@@ -447,8 +447,7 @@ export const receivePurchase = onCall({ region, enforceAppCheck: false }, async 
   const quantities = new Map<string, { quantity: number; unitCost: number }>();
   for (const item of parsed.data.items) {
     const existing = quantities.get(item.productId);
-    if (existing) {
-      if (existing.unitCost !== item.unitCost) throw new HttpsError("invalid-argument", "Use one unit cost per product line in a purchase.");
+    if (existing) {      if (existing.unitCost !== item.unitCost) throw new HttpsError("invalid-argument", "Use one unit cost per product line in a purchase.");
       existing.quantity += item.quantity;
     } else quantities.set(item.productId, { quantity: item.quantity, unitCost: item.unitCost });
   }
@@ -688,8 +687,9 @@ export const listBookings = onCall({ region, enforceAppCheck: false }, async (re
 const BookingUpdateInput = z.object({
   tenantId: z.string().min(10).max(128),
   bookingId: z.string().min(1).max(128),
-  action: z.enum(["confirm", "reject", "cancel", "reschedule"]),
-  startsAt: z.string().datetime({ offset: true }).optional()
+  action: z.enum(["confirm", "reject", "cancel", "reschedule", "assign_staff"]),
+  startsAt: z.string().datetime({ offset: true }).optional(),
+  staffUid: z.string().min(1).max(128).optional()
 });
 
 export const updateBooking = onCall({ region, enforceAppCheck: false }, async (request) => {
