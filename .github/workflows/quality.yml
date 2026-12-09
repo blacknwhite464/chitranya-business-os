@@ -28,5 +28,7 @@ jobs:
         run: npm test
       - name: Firestore security rules tests
         run: npx firebase emulators:exec --only firestore "npm run test:rules"
+      - name: Functions build
+        run: npm --prefix functions install && npm --prefix functions run build
       - name: Production build
         run: npm run build
