@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, User } from "firebase/auth";
+import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, signOut, User } from "firebase/auth";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { BUSINESS_TYPES } from "@/lib/business-types";
 import type { BusinessType } from "@/lib/business-types";
@@ -45,8 +45,20 @@ export default function WorkspacePage() {
     if (!auth) return;
     setBusy(true); setMessage("");
     try {
-      if (mode === "register") await createUserWithEmailAndPassword(auth, email.trim(), password);
-      else await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (mode === "register") {
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await sendEmailVerification(credential.user);
+        await signOut(auth);
+        setMessage("Account created. Check your email and verify it before signing in.");
+      } else {
+        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        await credential.user.reload();
+        if (!credential.user.emailVerified) {
+          await sendEmailVerification(credential.user);
+          await signOut(auth);
+          setMessage("Please verify your email. A new verification link has been sent.");
+        }
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Authentication failed.");
     } finally { setBusy(false); }
