@@ -61,6 +61,9 @@ test("server-owned sales, stock movements and audit logs cannot be written direc
   await assertFails(setDoc(doc(db, "tenants/alpha/auditLogs/fake-log"), { action: "forged" }));
   await assertFails(setDoc(doc(db, "tenants/alpha/purchases/fake-purchase"), { total: 500 }));
   await assertFails(setDoc(doc(db, "tenants/alpha/suppliers/fake-supplier"), { name: "Forged Supplier" }));
+  for (const collection of ["sales", "stockMovements", "auditLogs", "purchases", "suppliers"]) {
+    await assertFails(setDoc(doc(db, `tenants/alpha/${collection}/fake-parent/entries/fake-child`), { forged: true }));
+  }
 });
 
 test("disabled memberships are denied", async () => {
