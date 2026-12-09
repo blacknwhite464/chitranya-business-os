@@ -299,7 +299,7 @@ export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async
   await db.runTransaction(async (tx) => {
     const existing = recordId ? await tx.get(ref) : null;
     if (recordId && !existing?.exists) throw new HttpsError("not-found", "Record to update was not found.");
-    const recordData = { ...validated.data };
+    const recordData: Record<string, unknown> = { ...validated.data };
     if (collection === "catalogueItems") {
       // Stock is controlled by opening-balance, purchase, sale and adjustment ledger entries.
       recordData.stock = existing?.exists ? Number(existing.get("stock") ?? 0) : Number(recordData.stock ?? 0);
