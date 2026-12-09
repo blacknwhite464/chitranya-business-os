@@ -19,6 +19,7 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [checkoutAttempt, setCheckoutAttempt] = useState<{signature:string;key:string}|null>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setTenantId(new URLSearchParams(window.location.search).get("tenantId") ?? ""));
@@ -72,8 +73,13 @@ export default function PosPage() {
     setBusy(true); setMessage("");
     try {
       const create = httpsCallable<{tenantId:string;idempotencyKey:string;paymentMethod:string;items:Array<{productId:string;quantity:number}>}, {saleId:string;total:number;replayed:boolean}>(functions,"createSale");
-      const result=await create({tenantId:tenantId.trim(),idempotencyKey:crypto.randomUUID(),paymentMethod,items:cart.map(item=>({productId:item.productId,quantity:item.quantity}))});
+      const items=cart.map(item=>({productId:item.productId,quantity:item.quantity}));
+      const signature=JSON.stringify({tenantId:tenantId.trim(),paymentMethod,items});
+      const key=checkoutAttempt?.signature===signature ? checkoutAttempt.key : crypto.randomUUID();
+      setCheckoutAttempt({signature,key});
+      const result=await create({tenantId:tenantId.trim(),idempotencyKey:key,paymentMethod,items});
       setCart([]);
+      setCheckoutAttempt(null);
       setMessage(`Sale completed: NPR ${result.data.total.toLocaleString("en-NP",{minimumFractionDigits:2})}. Stock was updated.`);
       await loadData();
     } catch(error) {
