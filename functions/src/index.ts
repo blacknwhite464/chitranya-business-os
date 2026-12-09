@@ -599,3 +599,101 @@ export const listBookings = onCall({ region, enforceAppCheck: false }, async (re
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("bookings").orderBy("startsAt", "asc").limit(100).get();
   return { bookings: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
 });
+
+
+const ExpenseInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  title: z.string().trim().min(2).max(120),
+  category: z.enum(["rent","salary","utilities","transport","marketing","maintenance","office","other"]),
+  amount: z.number().finite().positive().max(100000000),
+  expenseDate: z.string().datetime({ offset: true }),
+  note: z.string().trim().max(500).optional().default("")
+});
+
+export const createExpense = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = ExpenseInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Expense details are invalid.");
+  const { tenantId, idempotencyKey, expenseDate, ...data } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "accountant"].includes(role)) {
+    throw new HttpsError("permission-denied", "Only owners, managers or accountants can record expenses.");
+  }
+  const tenant = await db.doc(`tenants/${tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(String(tenant.get("businessType")))) {
+    throw new HttpsError("failed-precondition", "Expense records for this business type are not enabled until dedicated compliance workflows are ready.");
+  }
+  const ref = db.doc(`tenants/${tenantId}/expenses/${idempotencyKey}`);
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) return { id: ref.id, replayed: true };
+    tx.create(ref, {
+      ...data, expenseDate: new Date(expenseDate), createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "expense.created", actorUid: uid, targetId: ref.id, amount: data.amount, createdAt: FieldValue.serverTimestamp() });
+    return { id: ref.id, replayed: false };
+  });
+});
+
+const ReportInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  from: z.string().datetime({ offset: true }),
+  to: z.string().datetime({ offset: true })
+});
+
+export const getBusinessReport = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = ReportInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Report date range is invalid.");
+  const role = await requireTenantRole(parsed.data.tenantId, uid);
+  if (!["owner", "manager", "accountant", "viewer"].includes(role)) {
+    throw new HttpsError("permission-denied", "Your role cannot view business reports.");
+  }
+  const tenantRef = db.doc(`tenants/${parsed.data.tenantId}`);
+  const tenant = await tenantRef.get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(String(tenant.get("businessType")))) {
+    throw new HttpsError("failed-precondition", "Reports for this business type are disabled until dedicated compliance workflows are ready.");
+  }
+  const from = new Date(parsed.data.from);
+  const to = new Date(parsed.data.to);
+  const span = to.getTime() - from.getTime();
+  if (!Number.isFinite(span) || span <= 0 || span > 93 * 24 * 60 * 60 * 1000) {
+    throw new HttpsError("invalid-argument", "Choose a date range up to 93 days.");
+  }
+  const rangeQuery = (collection: string) => tenantRef.collection(collection)
+    .where("createdAt", ">=", from).where("createdAt", "<", to).limit(1000);
+  const [salesSnap, purchasesSnap, expensesSnap, productsSnap] = await Promise.all([
+    rangeQuery("sales").get(), rangeQuery("purchases").get(), rangeQuery("expenses").get(),
+    tenantRef.collection("catalogueItems").limit(1000).get()
+  ]);
+  const sum = (snap: FirebaseFirestore.QuerySnapshot) => snap.docs.reduce((total, doc) => total + Number(doc.get("total") ?? doc.get("amount") ?? 0), 0);
+  const salesTotal = Math.round(sum(salesSnap) * 100) / 100;
+  const purchasesTotal = Math.round(sum(purchasesSnap) * 100) / 100;
+  const expensesTotal = Math.round(sum(expensesSnap) * 100) / 100;
+  const stockUnits = productsSnap.docs.reduce((total, doc) => total + Number(doc.get("stock") ?? 0), 0);
+  const byDay = new Map<string, { sales: number; purchases: number; expenses: number }>();
+  const addDaily = (snap: FirebaseFirestore.QuerySnapshot, field: "sales" | "purchases" | "expenses") => {
+    for (const doc of snap.docs) {
+      const stamp = doc.get("createdAt");
+      const date = stamp?.toDate ? stamp.toDate() : new Date();
+      const key = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(date);
+      const row = byDay.get(key) ?? { sales: 0, purchases: 0, expenses: 0 };
+      row[field] += Number(doc.get("total") ?? doc.get("amount") ?? 0);
+      byDay.set(key, row);
+    }
+  };
+  addDaily(salesSnap, "sales"); addDaily(purchasesSnap, "purchases"); addDaily(expensesSnap, "expenses");
+  return {
+    currency: "NPR",
+    from: parsed.data.from, to: parsed.data.to,
+    totals: { sales: salesTotal, purchases: purchasesTotal, expenses: expensesTotal, cashMovement: Math.round((salesTotal - purchasesTotal - expensesTotal) * 100) / 100 },
+    counts: { sales: salesSnap.size, purchases: purchasesSnap.size, expenses: expensesSnap.size, products: productsSnap.size, stockUnits },
+    daily: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, values]) => ({ date, ...values })),
+    note: "Cash movement is sales minus recorded purchases and expenses. It is not accounting profit or net profit; unpaid credit sales, inventory valuation, tax, returns, depreciation and other accruals are not included. Queries are capped at 1,000 records per collection."
+  };
+});
