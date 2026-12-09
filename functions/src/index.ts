@@ -297,7 +297,18 @@ export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async
     : db.collection("tenants").doc(tenantId).collection(collection).doc();
   const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
   await db.runTransaction(async (tx) => {
-    tx.set(ref, { ...validated.data, createdBy: uid, updatedBy: uid, updatedAt: FieldValue.serverTimestamp(), ...(recordId ? {} : { createdAt: FieldValue.serverTimestamp() }) }, { merge: true });
+    const existing = recordId ? await tx.get(ref) : null;
+    if (recordId && !existing?.exists) throw new HttpsError("not-found", "Record to update was not found.");
+    const recordData = { ...validated.data };
+    if (collection === "catalogueItems") {
+      // Stock is controlled by opening-balance, purchase, sale and adjustment ledger entries.
+      recordData.stock = existing?.exists ? Number(existing.get("stock") ?? 0) : Number(recordData.stock ?? 0);
+    }
+    tx.set(ref, { ...recordData, createdBy: existing?.get("createdBy") ?? uid, updatedBy: uid, updatedAt: FieldValue.serverTimestamp(), ...(existing?.exists ? {} : { createdAt: FieldValue.serverTimestamp() }) }, { merge: true });
+    if (collection === "catalogueItems" && !existing?.exists && Number(recordData.stock) > 0) {
+      const movementRef = db.collection("tenants").doc(tenantId).collection("stockMovements").doc(`opening_${ref.id}`);
+      tx.create(movementRef, { productId: ref.id, productName: String(recordData.name), type: "opening_balance", quantity: Number(recordData.stock), reason: "Initial catalogue stock", referenceId: ref.id, actorUid: uid, createdAt: FieldValue.serverTimestamp() });
+    }
     tx.create(auditRef, { action: recordId ? `${collection}.updated` : `${collection}.created`, actorUid: uid, targetId: ref.id, createdAt: FieldValue.serverTimestamp() });
   });
   return { id: ref.id, ok: true };
@@ -434,4 +445,54 @@ export const listTenantPurchases = onCall({ region, enforceAppCheck: false }, as
   }
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("purchases").orderBy("createdAt", "desc").limit(50).get();
   return { purchases: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
+
+
+const StockAdjustmentInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  productId: z.string().min(1).max(128),
+  direction: z.enum(["increase", "decrease"]),
+  quantity: z.number().int().min(1).max(100000),
+  reason: z.string().trim().min(3).max(240)
+});
+
+export const adjustStock = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = StockAdjustmentInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Stock adjustment details are invalid.");
+  const { tenantId, idempotencyKey, productId, direction, quantity, reason } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can adjust stock.");
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const tenant = await tenantRef.get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) throw new HttpsError("failed-precondition", "Stock adjustments for this business type require dedicated compliance workflows.");
+  const productRef = tenantRef.collection("catalogueItems").doc(productId);
+  const movementRef = tenantRef.collection("stockMovements").doc(`adjust_${idempotencyKey}`);
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const previous = await tx.get(movementRef);
+    if (previous.exists) return { movementId: movementRef.id, replayed: true };
+    const product = await tx.get(productRef);
+    if (!product.exists) throw new HttpsError("not-found", "Product not found.");
+    const current = Number(product.get("stock") ?? 0);
+    const next = direction === "increase" ? current + quantity : current - quantity;
+    if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(next) || next < 0 || next > 100000000) {
+      throw new HttpsError("failed-precondition", "Stock adjustment would create an invalid or negative stock balance.");
+    }
+    tx.update(productRef, { stock: next, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(movementRef, { productId, productName: String(product.get("name") ?? ""), type: direction === "increase" ? "adjustment_in" : "adjustment_out", quantity: direction === "increase" ? quantity : -quantity, reason, actorUid: uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { action: "stock.adjusted", actorUid: uid, targetId: productId, reason, quantity: direction === "increase" ? quantity : -quantity, createdAt: FieldValue.serverTimestamp() });
+    return { movementId: movementRef.id, replayed: false };
+  });
+});
+
+export const listStockMovements = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid stock movement request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("stockMovements").orderBy("createdAt", "desc").limit(100).get();
+  return { movements: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
 });
