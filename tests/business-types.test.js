@@ -1,7 +1,8 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const source = fs.readFileSync(new URL("../src/lib/business-types.ts", import.meta.url), "utf8");
+const source = fs.readFileSync(process.cwd() + "/src/lib/business-types.ts", "utf8");
 
 test("catalogue includes supported business verticals", () => {
   for (const id of ["school","restaurant","hotel","hardware","clinic","pharmacy","gym","travel","consultancy","vehicle-rental","laundry","repair-workshop","electronics-repair","real-estate","custom"]) {
