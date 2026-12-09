@@ -26,7 +26,7 @@ export default function CrmBookingsPage() {
   const [startsAt, setStartsAt] = useState("");
   const [duration, setDuration] = useState("60");
   const [bookingNote, setBookingNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [rescheduleTimes, setRescheduleTimes] = useState<Record<string,string>>({});\n  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -84,6 +84,22 @@ export default function CrmBookingsPage() {
     finally { setBusy(false); }
   }
 
+  async function updateBooking(bookingId: string, action: "confirm" | "reject" | "cancel" | "reschedule") {
+    if (!functions || !auth?.currentUser?.emailVerified || !tenantId.trim()) { setMessage("Sign in with a verified email and enter a workspace ID."); return; }
+    const selectedTime = rescheduleTimes[bookingId];
+    if (action === "reschedule" && (!selectedTime || new Date(selectedTime).getTime() <= Date.now())) { setMessage("Choose a future date and time before rescheduling."); return; }
+    setBusy(true); setMessage("");
+    try {
+      await httpsCallable(functions, "updateBooking")({
+        tenantId: tenantId.trim(), bookingId, action,
+        ...(action === "reschedule" ? { startsAt: new Date(selectedTime).toISOString() } : {})
+      });
+      setMessage(`Booking ${action} successful.`);
+      await loadData();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update booking."); }
+    finally { setBusy(false); }
+  }
+
   if (!firebaseConfigured) return <main className="main"><h1>CRM & Bookings</h1><p className="muted">Connect a Firebase project before using business records.</p><Link href="/settings">Open settings</Link></main>;
 
   return <main className="main workspace-page" style={{maxWidth:1000}}>
@@ -125,7 +141,7 @@ export default function CrmBookingsPage() {
     </div>
     <div className="grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",marginTop:16}}>
       <section className="panel"><h2>CRM contacts ({contacts.length})</h2>{contacts.map(c=><article className="type-card" key={c.id} style={{marginTop:9}}><strong>{c.name}</strong><span>{c.phone} · {c.stage} · {c.source}</span><small>Marketing consent: {c.marketingConsent?"Yes":"No"} · {c.email||"No email"}</small></article>)}{!contacts.length&&<p className="muted">No contacts loaded.</p>}</section>
-      <section className="panel"><h2>Booking requests ({bookings.length})</h2>{bookings.map(b=>{const d=typeof b.startsAt==="string"?new Date(b.startsAt):new Date((b.startsAt?.seconds??0)*1000);return <article className="type-card" key={b.id} style={{marginTop:9}}><strong>{b.customerName} · {b.service}</strong><span>{b.phone} · {Number.isFinite(d.getTime())?d.toLocaleString():"Date pending"}</span><small>{b.durationMinutes} min · {b.status}</small></article>;})}{!bookings.length&&<p className="muted">No bookings loaded.</p>}</section>
+      <section className="panel"><h2>Booking requests ({bookings.length})</h2>{bookings.map(b=>{const d=typeof b.startsAt==="string"?new Date(b.startsAt):new Date((b.startsAt?.seconds??0)*1000);return <article className="type-card" key={b.id} style={{marginTop:9}}><strong>{b.customerName} · {b.service}</strong><span>{b.phone} · {Number.isFinite(d.getTime())?d.toLocaleString():"Date pending"}</span><small>{b.durationMinutes} min · {b.status}</small><div className="booking-actions">{b.status==="requested"&&<><button className="primary-button" disabled={busy} onClick={()=>void updateBooking(b.id,"confirm")}>Confirm</button><button className="secondary-button" disabled={busy} onClick={()=>void updateBooking(b.id,"reject")}>Reject</button></>}{b.status==="confirmed"&&<><label>New date & time<input type="datetime-local" value={rescheduleTimes[b.id]??""} onChange={e=>setRescheduleTimes(old=>({...old,[b.id]:e.target.value}))}/></label><button className="secondary-button" disabled={busy} onClick={()=>void updateBooking(b.id,"reschedule")}>Reschedule</button><button className="secondary-button" disabled={busy} onClick={()=>void updateBooking(b.id,"cancel")}>Cancel booking</button></>}{b.status==="requested"&&<button className="secondary-button" disabled={busy} onClick={()=>void updateBooking(b.id,"cancel")}>Cancel request</button>}</div></article>;})}{!bookings.length&&<p className="muted">No bookings loaded.</p>}</section>
     </div>
     <div className="notice">Privacy limit: clinic, pharmacy and school workspaces are blocked from these generic workflows until dedicated privacy, consent and record controls are completed. Marketing consent is recorded only; messaging is not connected.</div>
     <p className="footer"><Link href="/workspace">← My workspaces</Link> · <Link href="/">Overview</Link></p>
