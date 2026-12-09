@@ -57,12 +57,11 @@ export default function WorkspacePage() {
     setBusy(true); setMessage("");
     try {
       const functions = getFunctions(app, "asia-south1");
-      const create = httpsCallable<{name:string;businessType:BusinessType}, TenantRow>(functions, "createTenant");
-      const result = await create({ name: businessName.trim(), businessType });
+      const create = httpsCallable<{name:string;businessType:BusinessType}, {tenantId:string;name:string;businessType:string}>(functions, "createTenant");
+      await create({ name: businessName.trim(), businessType });
       setMessage("Business workspace created successfully.");
       setBusinessName("");
       await loadTenants();
-      setTenants((current) => current.some((item) => item.id === result.data.id) ? current : current);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not create business workspace.");
     } finally { setBusy(false); }
