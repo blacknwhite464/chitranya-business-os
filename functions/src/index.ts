@@ -170,6 +170,9 @@ export const listTenantRecords = onCall({ region, enforceAppCheck: false }, asyn
   if (parsed.data.collection === "customerContacts" && ["clinic", "pharmacy", "school"].includes(businessType)) {
     throw new HttpsError("failed-precondition", "Contact records for healthcare, pharmacy and education require additional privacy controls and are not enabled in this release.");
   }
+  if (parsed.data.collection === "catalogueItems" && ["clinic", "pharmacy", "school"].includes(businessType)) {
+    throw new HttpsError("failed-precondition", "Inventory catalogue for healthcare, pharmacy and education is disabled until batch, expiry and privacy workflows are ready.");
+  }
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection(parsed.data.collection).orderBy("updatedAt", "desc").limit(100).get();
   return { records: snapshot.docs.map((item) => ({ id: item.id, ...item.data() })) };
 });
@@ -289,6 +292,9 @@ export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
   if (collection === "customerContacts" && ["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
     throw new HttpsError("failed-precondition", "Contact records for healthcare, pharmacy and education require additional privacy controls and are not enabled in this release.");
+  }
+  if (collection === "catalogueItems" && ["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
+    throw new HttpsError("failed-precondition", "Inventory catalogue for healthcare, pharmacy and education is disabled until batch, expiry and privacy workflows are ready.");
   }
   const validated = validateBusinessRecord(collection, parsed.data.data);
   if (!validated.success) throw new HttpsError("invalid-argument", "One or more fields are invalid.");
