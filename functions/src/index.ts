@@ -429,8 +429,9 @@ export const receivePurchase = onCall({ region, enforceAppCheck: false }, async 
       const movementRef = tenantRef.collection("stockMovements").doc(`${purchaseRef.id}_${snap.id}`);
       tx.create(movementRef, { productId: snap.id, productName: String(snap.get("name") ?? ""), type: "purchase", quantity: item.quantity, referenceId: purchaseRef.id, actorUid: uid, createdAt: FieldValue.serverTimestamp() });
     }
+    const recordedSupplierName = supplierSnap?.get("name") ? String(supplierSnap.get("name")) : supplierName;
     tx.create(purchaseRef, {
-      supplierId: supplierId ?? null, supplierName, invoiceNumber, note, items: lines,
+      supplierId: supplierId ?? null, supplierName: recordedSupplierName, invoiceNumber, note, items: lines,
       total, currency: "NPR", status: "received", createdBy: uid,
       createdAt: FieldValue.serverTimestamp()
     });
