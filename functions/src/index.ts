@@ -65,7 +65,6 @@ export const createTenant = onCall({ region, enforceAppCheck: false }, async (re
       createdAt: FieldValue.serverTimestamp()
     });
     tx.create(db.doc(`users/${uid}/tenants/${tenantRef.id}`), { tenantId: tenantRef.id, name: parsed.data.name, businessType: parsed.data.businessType, role: "owner", createdAt: FieldValue.serverTimestamp() });
-    tx.create(db.doc(`users/${userId}/tenants/${tenantId}`), { tenantId, name: "Business workspace", role, createdAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       action: "tenant.created",
       actorUid: uid,
@@ -91,6 +90,11 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
     throw new HttpsError("permission-denied", "Only the owner can assign manager access.");
   }
 
+  const targetUser = await (await import("firebase-admin/auth")).getAuth().getUser(userId).catch(() => null);
+  if (!targetUser) throw new HttpsError("not-found", "The invited user account was not found.");
+  const tenantSnapshot = await db.doc(`tenants/${tenantId}`).get();
+  if (!tenantSnapshot.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  const tenantData = tenantSnapshot.data()!;
   const memberRef = db.doc(`tenants/${tenantId}/members/${userId}`);
   const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
   await db.runTransaction(async (tx) => {
@@ -103,6 +107,7 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
       invitedBy: uid,
       createdAt: FieldValue.serverTimestamp()
     });
+    tx.create(db.doc(`users/${userId}/tenants/${tenantId}`), { tenantId, name: tenantData.name, businessType: tenantData.businessType, role, createdAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       action: "member.invited",
       actorUid: uid,
