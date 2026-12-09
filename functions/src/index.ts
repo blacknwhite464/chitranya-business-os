@@ -126,6 +126,6 @@ export const listMyTenants = onCall({ region, enforceAppCheck: false }, async (r
   const uid = requireUid(request);
   const snapshot = await db.collection("users").doc(uid).collection("tenants").get();
   return {
-    tenants: snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+    tenants: snapshot.docs.map((item) => ({ id: item.id, name: item.get("name"), businessType: item.get("businessType"), role: item.get("role") }))
   };
 });
