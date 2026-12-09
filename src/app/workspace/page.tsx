@@ -60,7 +60,7 @@ export default function WorkspacePage() {
         await credential.user.reload();
         if (!credential.user.emailVerified) {
           await sendEmailVerification(credential.user);
-          await signOut(auth);
+          await signOut(firebaseAuth);
           setMessage("Please verify your email. A new verification link has been sent.");
         }
       }
@@ -100,7 +100,7 @@ export default function WorkspacePage() {
         <button className="primary-button" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
       </form>
     </section> : <>
-      <div className="account-row"><span className="muted">Signed in as {user.email}</span><button className="secondary-button" onClick={() => signOut(auth)}>Sign out</button></div>
+      <div className="account-row"><span className="muted">Signed in as {user.email}</span><button className="secondary-button" onClick={() => { if (auth) void signOut(auth); }}>Sign out</button></div>
       <section className="panel">
         <h2>Create a business workspace</h2>
         <form onSubmit={createBusiness} className="stack">
