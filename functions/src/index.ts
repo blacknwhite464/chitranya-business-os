@@ -20,7 +20,7 @@ const CreateTenantInput = z.object({
 
 const InviteInput = z.object({
   tenantId: z.string().min(10).max(128),
-  userId: z.string().min(1).max(128),
+  email: z.string().trim().email().max(160),
   role: z.enum(["manager", "staff", "accountant", "viewer"])
 });
 
@@ -84,7 +84,7 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
   const parsed = InviteInput.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invitation details are invalid.");
 
-  const { tenantId, userId, role } = parsed.data;
+  const { tenantId, email, role } = parsed.data;
   const callerRole = await requireTenantRole(tenantId, uid);
   if (callerRole !== "owner" && callerRole !== "manager") {
     throw new HttpsError("permission-denied", "Only owners and managers can add staff.");
@@ -93,8 +93,9 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
     throw new HttpsError("permission-denied", "Only the owner can assign manager access.");
   }
 
-  const targetUser = await (await import("firebase-admin/auth")).getAuth().getUser(userId).catch(() => null);
-  if (!targetUser) throw new HttpsError("not-found", "The invited user account was not found.");
+  const targetUser = await (await import("firebase-admin/auth")).getAuth().getUserByEmail(email).catch(() => null);
+  if (!targetUser) throw new HttpsError("not-found", "No account exists for this email yet. Ask the person to create and verify their account first.");
+  const userId = targetUser.uid;
   const tenantSnapshot = await db.doc(`tenants/${tenantId}`).get();
   if (!tenantSnapshot.exists) throw new HttpsError("not-found", "Business workspace not found.");
   const tenantData = tenantSnapshot.data()!;
