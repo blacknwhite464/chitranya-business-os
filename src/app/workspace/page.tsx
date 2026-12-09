@@ -108,7 +108,7 @@ export default function WorkspacePage() {
           <button className="primary-button" disabled={busy}>{busy ? "Creating…" : "Create workspace"}</button>
         </form>
       </section>
-      <section className="workspace-list"><h2>My businesses</h2>{tenants.length ? tenants.map((tenant) => <article className="type-card" key={tenant.id}><strong>{tenant.name}</strong><span>{tenant.businessType} · {tenant.role}</span><small>Workspace ID: {tenant.id}</small></article>) : <p className="muted">No business workspaces yet. Create your first workspace above.</p>}</section>
+      <section className="workspace-list"><h2>My businesses</h2>{tenants.length ? tenants.map((tenant) => <article className="type-card" key={tenant.id}><strong>{tenant.name}</strong><span>{tenant.businessType} · {tenant.role}</span><small>Workspace ID: {tenant.id}</small><span><Link href={"/operations?tenantId="+encodeURIComponent(tenant.id)}>Open business records →</Link></span></article>) : <p className="muted">No business workspaces yet. Create your first workspace above.</p>}</section>
     </>}
     <p className="footer"><Link href="/">← Back to overview</Link></p>
   </main>;
