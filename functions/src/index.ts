@@ -643,7 +643,8 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
   const role = await requireTenantRole(tenantId, uid);
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot update bookings.");
   await requireGeneralWorkflowTenant(tenantId);
-  if (action === "assign_staff" && !staffUid) throw new HttpsError("invalid-argument", "Choose a staff member.");\n  if (action === "reschedule" && (!startsAt || new Date(startsAt).getTime() <= Date.now())) {
+  if (action === "assign_staff" && !staffUid) throw new HttpsError("invalid-argument", "Choose a staff member.");
+  if (action === "reschedule" && (!startsAt || new Date(startsAt).getTime() <= Date.now())) {
     throw new HttpsError("invalid-argument", "Choose a future date and time to reschedule.");
   }
   const tenantRef = db.doc(`tenants/${tenantId}`);
@@ -656,17 +657,25 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
     if (action === "confirm" && current !== "requested") throw new HttpsError("failed-precondition", "Only requested bookings can be confirmed.");
     if (action === "reject" && current !== "requested") throw new HttpsError("failed-precondition", "Only requested bookings can be rejected.");
     if (action === "cancel" && !["requested", "confirmed"].includes(current)) throw new HttpsError("failed-precondition", "This booking cannot be cancelled in its current state.");
-    if (action === "reschedule" && current !== "confirmed") throw new HttpsError("failed-precondition", "Only confirmed bookings can be rescheduled.");\n    if (action === "assign_staff" && !["requested", "confirmed"].includes(current)) throw new HttpsError("failed-precondition", "Only active bookings can be assigned.");
+    if (action === "reschedule" && current !== "confirmed") throw new HttpsError("failed-precondition", "Only confirmed bookings can be rescheduled.");
+    if (action === "assign_staff" && !["requested", "confirmed"].includes(current)) throw new HttpsError("failed-precondition", "Only active bookings can be assigned.");
     const nextStatus = action === "confirm" ? "confirmed" : action === "reject" ? "rejected" : action === "cancel" ? "cancelled" : current;
     const update: Record<string, unknown> = {
       status: nextStatus, updatedBy: uid, updatedAt: FieldValue.serverTimestamp()
     };
-    if (action === "reschedule") update.startsAt = new Date(startsAt!);\n    if (action === "assign_staff") {\n      const staffRef = tenantRef.collection("members").doc(staffUid!);\n      const staffSnap = await tx.get(staffRef);\n      if (!staffSnap.exists || staffSnap.get("active") !== true || !["owner", "manager", "staff"].includes(String(staffSnap.get("role")))) throw new HttpsError("failed-precondition", "Selected staff member is not active in this workspace.");\n      update.assignedStaffUid = staffUid;\n    }
+    if (action === "reschedule") update.startsAt = new Date(startsAt!);
+    if (action === "assign_staff") {
+      const staffRef = tenantRef.collection("members").doc(staffUid!);
+      const staffSnap = await tx.get(staffRef);
+      if (!staffSnap.exists || staffSnap.get("active") !== true || !["owner", "manager", "staff"].includes(String(staffSnap.get("role")))) throw new HttpsError("failed-precondition", "Selected staff member is not active in this workspace.");
+      update.assignedStaffUid = staffUid;
+    }
     tx.update(bookingRef, update);
     tx.create(auditRef, {
       action: `booking.${action}`, actorUid: uid, targetId: bookingId,
       previousStatus: current, nextStatus,
-      ...(action === "reschedule" ? { startsAt: new Date(startsAt!) } : {}),\n      ...(action === "assign_staff" ? { assignedStaffUid: staffUid } : {}),
+      ...(action === "reschedule" ? { startsAt: new Date(startsAt!) } : {}),
+      ...(action === "assign_staff" ? { assignedStaffUid: staffUid } : {}),
       createdAt: FieldValue.serverTimestamp()
     });
     return { id: bookingId, status: nextStatus, action };
@@ -742,7 +751,8 @@ export const getBusinessReport = onCall({ region, enforceAppCheck: false }, asyn
   const rangeQuery = (collection: string) => tenantRef.collection(collection)
     .where("createdAt", ">=", from).where("createdAt", "<", to).limit(1000);
   const [salesSnap, purchasesSnap, expensesSnap, productsSnap] = await Promise.all([
-    rangeQuery("sales").get(), rangeQuery("purchases").get(),\n    tenantRef.collection("expenses").where("expenseDate", ">=", from).where("expenseDate", "<", to).limit(1000).get(),
+    rangeQuery("sales").get(), rangeQuery("purchases").get(),
+    tenantRef.collection("expenses").where("expenseDate", ">=", from).where("expenseDate", "<", to).limit(1000).get(),
     tenantRef.collection("catalogueItems").limit(1000).get()
   ]);
   const sum = (snap: FirebaseFirestore.QuerySnapshot) => snap.docs.reduce((total, doc) => total + Number(doc.get("total") ?? doc.get("amount") ?? 0), 0);
