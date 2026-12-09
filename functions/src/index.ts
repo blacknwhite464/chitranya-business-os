@@ -64,6 +64,8 @@ export const createTenant = onCall({ region, enforceAppCheck: false }, async (re
       active: true,
       createdAt: FieldValue.serverTimestamp()
     });
+    tx.create(db.doc(`users/${uid}/tenants/${tenantRef.id}`), { tenantId: tenantRef.id, name: parsed.data.name, businessType: parsed.data.businessType, role: "owner", createdAt: FieldValue.serverTimestamp() });
+    tx.create(db.doc(`users/${userId}/tenants/${tenantId}`), { tenantId, name: "Business workspace", role, createdAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       action: "tenant.created",
       actorUid: uid,
@@ -110,4 +112,12 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
     });
   });
   return { ok: true };
+});
+
+export const listMyTenants = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const snapshot = await db.collection("users").doc(uid).collection("tenants").get();
+  return {
+    tenants: snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+  };
 });
