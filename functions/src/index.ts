@@ -664,11 +664,31 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
       status: nextStatus, updatedBy: uid, updatedAt: FieldValue.serverTimestamp()
     };
     if (action === "reschedule") update.startsAt = new Date(startsAt!);
+    const targetStaffUid = action === "assign_staff" ? staffUid : String(snap.get("assignedStaffUid") ?? "");
     if (action === "assign_staff") {
       const staffRef = tenantRef.collection("members").doc(staffUid!);
       const staffSnap = await tx.get(staffRef);
       if (!staffSnap.exists || staffSnap.get("active") !== true || !["owner", "manager", "staff"].includes(String(staffSnap.get("role")))) throw new HttpsError("failed-precondition", "Selected staff member is not active in this workspace.");
       update.assignedStaffUid = staffUid;
+    }
+    if ((action === "assign_staff" || action === "reschedule") && targetStaffUid) {
+      const nextStart = action === "reschedule" ? new Date(startsAt!) : (snap.get("startsAt")?.toDate?.() ?? new Date());
+      const duration = Number(snap.get("durationMinutes") ?? 60);
+      const nextEnd = new Date(nextStart.getTime() + duration * 60000);
+      const conflictQuery = tenantRef.collection("bookings")
+        .where("assignedStaffUid", "==", targetStaffUid)
+        .where("startsAt", ">=", new Date(nextStart.getTime() - 24 * 60 * 60000))
+        .where("startsAt", "<", nextEnd)
+        .limit(100);
+      const conflicts = await tx.get(conflictQuery);
+      const hasConflict = conflicts.docs.some(other => {
+        if (other.id === bookingId || !["requested", "confirmed"].includes(String(other.get("status")))) return false;
+        const otherStart = other.get("startsAt")?.toDate?.();
+        if (!otherStart) return false;
+        const otherEnd = new Date(otherStart.getTime() + Number(other.get("durationMinutes") ?? 60) * 60000);
+        return nextStart < otherEnd && otherStart < nextEnd;
+      });
+      if (hasConflict) throw new HttpsError("already-exists", "This staff member already has an overlapping booking.");
     }
     tx.update(bookingRef, update);
     tx.create(auditRef, {
