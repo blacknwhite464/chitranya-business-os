@@ -88,7 +88,7 @@ export default function CrmBookingsPage() {
   async function updateBooking(bookingId: string, action: "confirm" | "reject" | "cancel" | "reschedule") {
     if (!functions || !auth?.currentUser?.emailVerified || !tenantId.trim()) { setMessage("Sign in with a verified email and enter a workspace ID."); return; }
     const selectedTime = rescheduleTimes[bookingId];
-    if (action === "reschedule" && (!selectedTime || new Date(selectedTime).getTime() <= Date.now())) { setMessage("Choose a future date and time before rescheduling."); return; }
+    if (action === "reschedule" && !selectedTime) { setMessage("Choose a date and time before rescheduling."); return; }
     setBusy(true); setMessage("");
     try {
       await httpsCallable(functions, "updateBooking")({
