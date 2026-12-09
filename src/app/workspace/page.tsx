@@ -5,10 +5,10 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, signOut } from "firebase/auth";
 import type { User } from "firebase/auth";
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { httpsCallable } from "firebase/functions";
 import { BUSINESS_TYPES } from "@/lib/business-types";
 import type { BusinessType } from "@/lib/business-types";
-import { app, auth, firebaseConfigured } from "@/lib/firebase";
+import { app, auth, functions, firebaseConfigured } from "@/lib/firebase";
 
 type TenantRow = { id: string; name: string; businessType: string; role: string };
 type ListResponse = { tenants: TenantRow[] };
@@ -25,8 +25,7 @@ export default function WorkspacePage() {
   const [message, setMessage] = useState("");
 
   const loadTenants = useCallback(async () => {
-    if (!app || !auth?.currentUser) return;
-    const functions = getFunctions(app, "asia-south1");
+    if (!functions || !auth?.currentUser) return;
     const list = httpsCallable<void, ListResponse>(functions, "listMyTenants");
     const result = await list();
     setTenants(result.data.tenants);
@@ -74,7 +73,7 @@ export default function WorkspacePage() {
     if (!app) return;
     setBusy(true); setMessage("");
     try {
-      const functions = getFunctions(app, "asia-south1");
+      if (!functions) throw new Error("Firebase Functions is not configured.");
       const create = httpsCallable<{name:string;businessType:BusinessType}, {tenantId:string;name:string;businessType:string}>(functions, "createTenant");
       await create({ name: businessName.trim(), businessType });
       setMessage("Business workspace created successfully.");
