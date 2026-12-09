@@ -503,3 +503,99 @@ export const listStockMovements = onCall({ region, enforceAppCheck: false }, asy
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("stockMovements").orderBy("createdAt", "desc").limit(100).get();
   return { movements: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
 });
+
+
+const CrmContactInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(5).max(30),
+  email: z.string().trim().email().max(160).optional().or(z.literal("")),
+  source: z.enum(["walk_in", "phone", "website", "referral", "social", "other"]).default("other"),
+  stage: z.enum(["lead", "contacted", "qualified", "customer", "lost"]).default("lead"),
+  marketingConsent: z.boolean().default(false),
+  note: z.string().trim().max(500).optional().default("")
+});
+
+const BookingInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  customerName: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(5).max(30),
+  service: z.string().trim().min(2).max(120),
+  startsAt: z.string().datetime({ offset: true }),
+  durationMinutes: z.number().int().min(10).max(1440).default(60),
+  note: z.string().trim().max(500).optional().default("")
+});
+
+async function requireGeneralWorkflowTenant(tenantId: string) {
+  const tenant = await db.doc(`tenants/${tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(String(tenant.get("businessType")))) {
+    throw new HttpsError("failed-precondition", "CRM and bookings for healthcare, pharmacy and education need dedicated privacy and consent workflows and are not enabled in this test release.");
+  }
+  return tenant;
+}
+
+export const createCrmContact = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = CrmContactInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "CRM contact details are invalid.");
+  const { tenantId, ...data } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create CRM contacts.");
+  await requireGeneralWorkflowTenant(tenantId);
+  const ref = db.collection("tenants").doc(tenantId).collection("crmContacts").doc();
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  await db.runTransaction(async tx => {
+    tx.create(ref, { ...data, createdBy: uid, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { action: "crm.contact.created", actorUid: uid, targetId: ref.id, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { id: ref.id, ok: true };
+});
+
+export const listCrmContacts = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid CRM request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  await requireGeneralWorkflowTenant(parsed.data.tenantId);
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("crmContacts").orderBy("createdAt", "desc").limit(100).get();
+  return { contacts: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
+});
+
+export const createBooking = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = BookingInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Booking details are invalid.");
+  const { tenantId, idempotencyKey, startsAt, durationMinutes, ...data } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create bookings.");
+  await requireGeneralWorkflowTenant(tenantId);
+  const start = new Date(startsAt);
+  if (!Number.isFinite(start.getTime()) || start.getTime() < Date.now() - 5 * 60 * 1000) {
+    throw new HttpsError("invalid-argument", "Booking start time must be in the future.");
+  }
+  const ref = db.collection("tenants").doc(tenantId).collection("bookings").doc(idempotencyKey);
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) return { id: ref.id, status: previous.get("status"), replayed: true };
+    tx.create(ref, {
+      ...data, startsAt: start, durationMinutes, status: "requested",
+      confirmationRequired: true, createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "booking.requested", actorUid: uid, targetId: ref.id, createdAt: FieldValue.serverTimestamp() });
+    return { id: ref.id, status: "requested", replayed: false };
+  });
+});
+
+export const listBookings = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid booking request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  await requireGeneralWorkflowTenant(parsed.data.tenantId);
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("bookings").orderBy("startsAt", "asc").limit(100).get();
+  return { bookings: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
+});
