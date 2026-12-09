@@ -678,7 +678,7 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
       const conflictQuery = tenantRef.collection("bookings")
         .where("startsAt", ">=", new Date(nextStart.getTime() - 24 * 60 * 60000))
         .where("startsAt", "<", nextEnd)
-        .limit(100);
+        .limit(500);
       const conflicts = await tx.get(conflictQuery);
       const hasConflict = conflicts.docs.some(other => {
         if (other.id === bookingId || other.get("assignedStaffUid") !== targetStaffUid || !["requested", "confirmed"].includes(String(other.get("status")))) return false;
