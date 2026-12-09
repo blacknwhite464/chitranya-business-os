@@ -1,10 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, User } from "firebase/auth";
 import { getFunctions, httpsCallable } from "firebase/functions";
-import { BUSINESS_TYPES, BusinessType } from "@/lib/business-types";
+import { BUSINESS_TYPES } from "@/lib/business-types";
+import type { BusinessType } from "@/lib/business-types";
 import { app, auth, firebaseConfigured } from "@/lib/firebase";
 
 type TenantRow = { id: string; name: string; businessType: string; role: string };
@@ -12,7 +14,6 @@ type ListResponse = { tenants: TenantRow[] };
 
 export default function WorkspacePage() {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -23,21 +24,21 @@ export default function WorkspacePage() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!auth) { setLoading(false); return; }
-    return onAuthStateChanged(auth, (current) => { setUser(current); setLoading(false); });
+    if (!auth) return;
+    return onAuthStateChanged(auth, setUser);
   }, []);
 
-  async function loadTenants() {
+  const loadTenants = useCallback(async () => {
     if (!app || !auth?.currentUser) return;
     const functions = getFunctions(app, "asia-south1");
     const list = httpsCallable<void, ListResponse>(functions, "listMyTenants");
     const result = await list();
     setTenants(result.data.tenants);
-  }
+  }, []);
 
   useEffect(() => {
     if (user) loadTenants().catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not load workspaces."));
-  }, [user]);
+  }, [user, loadTenants]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,7 +68,6 @@ export default function WorkspacePage() {
     } finally { setBusy(false); }
   }
 
-  if (loading) return <main className="main"><p>Loading account…</p></main>;
   if (!firebaseConfigured || !auth || !app) return <main className="main"><div className="eyebrow">Workspace access</div><h1>Connect Firebase first</h1><p className="muted">Add the Firebase client values from your own Firebase project to .env.local. Authentication is disabled until configuration is present.</p><Link href="/settings">Open settings</Link></main>;
 
   return <main className="main workspace-page">
