@@ -95,6 +95,7 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
 
   const targetUser = await (await import("firebase-admin/auth")).getAuth().getUserByEmail(email).catch(() => null);
   if (!targetUser) throw new HttpsError("not-found", "No account exists for this email yet. Ask the person to create and verify their account first.");
+  if (!targetUser.emailVerified) throw new HttpsError("failed-precondition", "The team member must verify their account email before being added.");
   const userId = targetUser.uid;
   const tenantSnapshot = await db.doc(`tenants/${tenantId}`).get();
   if (!tenantSnapshot.exists) throw new HttpsError("not-found", "Business workspace not found.");
@@ -176,6 +177,8 @@ export const listTenantRecords = onCall({ region, enforceAppCheck: false }, asyn
 
 const SaleInput = z.object({
   tenantId: z.string().min(10).max(128),
+  // A client-generated UUID prevents accidental duplicate sales on retries.
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
   paymentMethod: z.enum(["cash", "bank_transfer", "card", "credit"]).default("cash"),
   items: z.array(z.object({
     productId: z.string().min(1).max(128),
@@ -205,11 +208,16 @@ export const createSale = onCall({ region, enforceAppCheck: false }, async (requ
   for (const item of parsed.data.items) {
     quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
   }
-  const saleRef = tenantRef.collection("sales").doc();
+  const saleRef = tenantRef.collection("sales").doc(parsed.data.idempotencyKey);
   const auditRef = tenantRef.collection("auditLogs").doc();
   const productRefs = [...quantities.keys()].map(id => tenantRef.collection("catalogueItems").doc(id));
 
   const result = await db.runTransaction(async (tx) => {
+    const previousSale = await tx.get(saleRef);
+    if (previousSale.exists) {
+      const previous = previousSale.data()!;
+      return { saleId: saleRef.id, total: Number(previous.total ?? 0), itemCount: Array.isArray(previous.items) ? previous.items.length : 0, replayed: true };
+    }
     const productSnapshots = [];
     for (const ref of productRefs) productSnapshots.push(await tx.get(ref));
     const saleItems: Array<{productId:string;name:string;sku:string;quantity:number;unitPrice:number;lineTotal:number}> = [];
@@ -236,6 +244,8 @@ export const createSale = onCall({ region, enforceAppCheck: false }, async (requ
       const snap = productSnapshots[index];
       const quantity = quantities.get(snap.id)!;
       tx.update(productRefs[index], { stock: Number(snap.get("stock") ?? 0) - quantity, updatedAt: FieldValue.serverTimestamp() });
+      const movementRef = tenantRef.collection("stockMovements").doc(`${saleRef.id}_${snap.id}`);
+      tx.create(movementRef, { productId: snap.id, productName: String(snap.get("name") ?? ""), type: "sale", quantity: -quantity, referenceId: saleRef.id, actorUid: uid, createdAt: FieldValue.serverTimestamp() });
     }
     tx.create(saleRef, {
       items: saleItems,
@@ -249,7 +259,7 @@ export const createSale = onCall({ region, enforceAppCheck: false }, async (requ
       createdAt: FieldValue.serverTimestamp()
     });
     tx.create(auditRef, { action: "sale.created", actorUid: uid, targetId: saleRef.id, amount: total, createdAt: FieldValue.serverTimestamp() });
-    return { saleId: saleRef.id, total, itemCount: saleItems.length };
+    return { saleId: saleRef.id, total, itemCount: saleItems.length, replayed: false };
   });
   return result;
 });
