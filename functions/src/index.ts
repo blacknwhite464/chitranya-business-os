@@ -173,6 +173,101 @@ export const listTenantRecords = onCall({ region, enforceAppCheck: false }, asyn
   return { records: snapshot.docs.map((item) => ({ id: item.id, ...item.data() })) };
 });
 
+
+const SaleInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  paymentMethod: z.enum(["cash", "bank_transfer", "card", "credit"]).default("cash"),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(128),
+    quantity: z.number().int().min(1).max(100000)
+  })).min(1).max(50)
+});
+
+export const createSale = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = SaleInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Sale details are invalid.");
+  const { tenantId, paymentMethod } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) {
+    throw new HttpsError("permission-denied", "Your role cannot create sales.");
+  }
+
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const tenant = await tenantRef.get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  const businessType = tenant.get("businessType");
+  if (["clinic", "pharmacy", "school"].includes(businessType)) {
+    throw new HttpsError("failed-precondition", "POS sales for healthcare, pharmacy and education are disabled until dedicated compliance workflows are ready.");
+  }
+
+  const quantities = new Map<string, number>();
+  for (const item of parsed.data.items) {
+    quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+  }
+  const saleRef = tenantRef.collection("sales").doc();
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  const productRefs = [...quantities.keys()].map(id => tenantRef.collection("catalogueItems").doc(id));
+
+  const result = await db.runTransaction(async (tx) => {
+    const productSnapshots = [];
+    for (const ref of productRefs) productSnapshots.push(await tx.get(ref));
+    const saleItems: Array<{productId:string;name:string;sku:string;quantity:number;unitPrice:number;lineTotal:number}> = [];
+    let total = 0;
+    for (let index = 0; index < productSnapshots.length; index++) {
+      const snap = productSnapshots[index];
+      if (!snap.exists) throw new HttpsError("not-found", "A selected product was not found.");
+      const product = snap.data()!;
+      const quantity = quantities.get(snap.id)!;
+      const stock = Number(product.stock ?? 0);
+      const unitPrice = Number(product.price ?? 0);
+      if (!Number.isSafeInteger(stock) || stock < quantity) {
+        throw new HttpsError("failed-precondition", `Insufficient stock for ${String(product.name ?? "selected product")}.`);
+      }
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new HttpsError("failed-precondition", "A product has an invalid selling price.");
+      }
+      const lineTotal = Math.round(unitPrice * quantity * 100) / 100;
+      total += lineTotal;
+      saleItems.push({ productId: snap.id, name: String(product.name ?? ""), sku: String(product.sku ?? ""), quantity, unitPrice, lineTotal });
+    }
+    total = Math.round(total * 100) / 100;
+    for (let index = 0; index < productSnapshots.length; index++) {
+      const snap = productSnapshots[index];
+      const quantity = quantities.get(snap.id)!;
+      tx.update(productRefs[index], { stock: Number(snap.get("stock") ?? 0) - quantity, updatedAt: FieldValue.serverTimestamp() });
+    }
+    tx.create(saleRef, {
+      items: saleItems,
+      subtotal: total,
+      total,
+      currency: "NPR",
+      paymentMethod,
+      paymentStatus: paymentMethod === "credit" ? "unpaid" : "paid",
+      status: "completed",
+      createdBy: uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "sale.created", actorUid: uid, targetId: saleRef.id, amount: total, createdAt: FieldValue.serverTimestamp() });
+    return { saleId: saleRef.id, total, itemCount: saleItems.length };
+  });
+  return result;
+});
+
+export const listTenantSales = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid sales request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const tenant = await db.doc(`tenants/${parsed.data.tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
+    throw new HttpsError("failed-precondition", "Sales records are disabled for this business type in this release.");
+  }
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("sales").orderBy("createdAt", "desc").limit(50).get();
+  return { sales: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
+
 export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async (request) => {
   const uid = requireUid(request);
   const parsed = RecordInput.safeParse(request.data);
