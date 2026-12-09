@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn(){return request.auth != null;}
+  function isMember(tenantId){return signedIn() && exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)) && get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.active == true;}
+  function memberRole(tenantId){return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role;}
+  match /tenants/{tenantId} {
+   allow read: if isMember(tenantId);
+   allow create, update, delete: if false;
+   match /members/{userId} { allow read: if isMember(tenantId) && request.auth.uid == userId; allow write: if false; }
+   match /{document=**} { allow read: if isMember(tenantId); allow create, update, delete: if isMember(tenantId) && memberRole(tenantId) in ['owner','manager']; }
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}
