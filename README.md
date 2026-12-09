@@ -33,13 +33,20 @@ npm --prefix functions install
 npm --prefix functions run build
 ```
 
-6. Test Firestore rules locally:
+6. Start local Firebase emulators in a separate terminal (Auth, Firestore and Functions):
+
+```powershell
+$env:NEXT_PUBLIC_USE_FIREBASE_EMULATORS="true"
+npx firebase emulators:start --only auth,firestore,functions
+```
+
+7. Test Firestore rules locally:
 
 ```powershell
 npx firebase emulators:exec --only firestore "npm run test:rules"
 ```
 
-7. Run the application and use `/workspace` to create a test account and test business workspace. The callable functions must be running in the Functions emulator for tenant onboarding to work locally.
+8. Run the application with `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` and use `/workspace` to create a test account and test business workspace. The callable functions must be running in the Functions emulator for tenant onboarding to work locally.
 
 ## Quality checks
 ```powershell
