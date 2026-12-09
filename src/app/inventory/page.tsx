@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";\nimport type { FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, firebaseConfigured, functions } from "@/lib/firebase";
@@ -8,13 +9,20 @@ import { auth, firebaseConfigured, functions } from "@/lib/firebase";
 type Product = { id:string; name:string; sku?:string; price?:number; stock?:number };
 type Supplier = { id:string; name:string; phone?:string; email?:string; address?:string };
 type Purchase = { id:string; supplierName:string; invoiceNumber?:string; total?:number; createdAt?:unknown; items?:Array<{name:string;quantity:number;unitCost:number}> };
-type Line = { productId:string; name:string; quantity:number; unitCost:number; stock:number };\ntype Movement = { id:string; productName?:string; type:string; quantity:number; reason?:string };
+type Line = { productId:string; name:string; quantity:number; unitCost:number; stock:number };
+type Movement = { id:string; productName?:string; type:string; quantity:number; reason?:string };
 
 export default function InventoryPage() {
   const [tenantId,setTenantId]=useState("");
   const [products,setProducts]=useState<Product[]>([]);
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
-  const [purchases,setPurchases]=useState<Purchase[]>([]);\n  const [movements,setMovements]=useState<Movement[]>([]);\n  const [adjustProductId,setAdjustProductId]=useState("");\n  const [adjustDirection,setAdjustDirection]=useState<"increase"|"decrease">("increase");\n  const [adjustQuantity,setAdjustQuantity]=useState("1");\n  const [adjustReason,setAdjustReason]=useState("");\n  const [adjustAttempt,setAdjustAttempt]=useState<{signature:string;key:string}|null>(null);
+  const [purchases,setPurchases]=useState<Purchase[]>([]);
+  const [movements,setMovements]=useState<Movement[]>([]);
+  const [adjustProductId,setAdjustProductId]=useState("");
+  const [adjustDirection,setAdjustDirection]=useState<"increase"|"decrease">("increase");
+  const [adjustQuantity,setAdjustQuantity]=useState("1");
+  const [adjustReason,setAdjustReason]=useState("");
+  const [adjustAttempt,setAdjustAttempt]=useState<{signature:string;key:string}|null>(null);
   const [supplierId,setSupplierId]=useState("");
   const [supplierName,setSupplierName]=useState("");
   const [invoiceNumber,setInvoiceNumber]=useState("");
@@ -70,7 +78,21 @@ export default function InventoryPage() {
     setMessage("");
   }
 
-  async function adjustStock(){\n    if(!functions||!auth?.currentUser?.emailVerified||!tenantId.trim()||!adjustProductId||adjustReason.trim().length<3){setMessage("Choose a product and enter a reason of at least 3 characters.");return;}\n    const qty=Number(adjustQuantity);if(!Number.isSafeInteger(qty)||qty<1){setMessage("Adjustment quantity must be a positive whole number.");return;}\n    setBusy(true);setMessage("");\n    try{\n      const adjust=httpsCallable<{tenantId:string;idempotencyKey:string;productId:string;direction:"increase"|"decrease";quantity:number;reason:string},{movementId:string;replayed:boolean}>(functions,"adjustStock");\n      const signature=JSON.stringify({tenantId:tenantId.trim(),productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});\n      const key=adjustAttempt?.signature===signature?adjustAttempt.key:crypto.randomUUID();setAdjustAttempt({signature,key});\n      await adjust({tenantId:tenantId.trim(),idempotencyKey:key,productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});\n      setAdjustAttempt(null);setAdjustReason("");setMessage("Stock adjustment saved with audit record.");await loadData();\n    }catch(error){setMessage(error instanceof Error?error.message:"Stock adjustment failed.");}\n    finally{setBusy(false);}\n  }\n\n  async function receiveStock(){
+  async function adjustStock(){
+    if(!functions||!auth?.currentUser?.emailVerified||!tenantId.trim()||!adjustProductId||adjustReason.trim().length<3){setMessage("Choose a product and enter a reason of at least 3 characters.");return;}
+    const qty=Number(adjustQuantity);if(!Number.isSafeInteger(qty)||qty<1){setMessage("Adjustment quantity must be a positive whole number.");return;}
+    setBusy(true);setMessage("");
+    try{
+      const adjust=httpsCallable<{tenantId:string;idempotencyKey:string;productId:string;direction:"increase"|"decrease";quantity:number;reason:string},{movementId:string;replayed:boolean}>(functions,"adjustStock");
+      const signature=JSON.stringify({tenantId:tenantId.trim(),productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});
+      const key=adjustAttempt?.signature===signature?adjustAttempt.key:crypto.randomUUID();setAdjustAttempt({signature,key});
+      await adjust({tenantId:tenantId.trim(),idempotencyKey:key,productId:adjustProductId,direction:adjustDirection,quantity:qty,reason:adjustReason.trim()});
+      setAdjustAttempt(null);setAdjustReason("");setMessage("Stock adjustment saved with audit record.");await loadData();
+    }catch(error){setMessage(error instanceof Error?error.message:"Stock adjustment failed.");}
+    finally{setBusy(false);}
+  }
+
+  async function receiveStock(){
     if(!functions||!auth?.currentUser?.emailVerified||!tenantId.trim()||lines.length===0||supplierName.trim().length<2){setMessage("Choose a supplier and add at least one product.");return;}
     setBusy(true);setMessage("");
     try{
