@@ -1,32 +1,61 @@
 # CHITRANYA BUSINESS OS
 
-Multi-tenant business operations platform for Nepal-first deployment and extensible business verticals.
+Nepal-first multi-tenant business operations platform. The repository is in development and test mode; it is not a production service.
 
-## Development status
-This repository is in development and testing. It is not a production service. Do not enter real customer, patient, student, payment or other sensitive records.
-
-## Scope
-- Separate business workspaces with tenant-scoped access.
-- Templates for schools, restaurants, hotels, hardware shops, clinics, pharmacies, gyms, travel, consultancies, vehicle rentals, laundry, repair workshops, electronics repair, real estate and custom businesses.
-- Shared modules: CRM, products/services, bookings, orders, inventory, billing, staff, reports and automation.
-- Approval gates for payments, ad spend, order confirmation and external messaging.
+## Included foundation
+- 15 business vertical templates and shared module definitions.
+- Firebase email/password account creation and sign-in UI.
+- Trusted callable functions for tenant creation, membership invitation and listing the signed-in user's workspaces.
+- Tenant-scoped Firestore rules with owner/manager/staff roles and membership records protected from client writes.
+- Emulator-based security tests for unauthenticated access, tenant isolation, disabled users and role permissions.
+- GitHub Actions quality pipeline for lint, typecheck, unit tests, Firestore rules tests, Functions compilation and Next.js build.
 
 ## Local development
-Node.js 20.9+ (Node 22 LTS recommended).
+Use Node.js 22 LTS.
 
-    npm install
-    Copy-Item .env.example .env.local
-    npm run dev
+```powershell
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
 
 Open http://localhost:3000.
 
-## Checks
-    npm run lint
-    npm run typecheck
-    npm test
-    npm run build
+## Firebase setup for local testing
+1. Create a dedicated Firebase project; do not reuse a production project.
+2. Enable Email/Password under Firebase Authentication.
+3. Create a Cloud Firestore database.
+4. Copy the Firebase **web app config** into local `.env.local` values from `.env.example`.
+5. Install and build Functions:
 
-## Firebase
-Create a dedicated Firebase project, enable required Auth providers, create Firestore, configure .env.local, and test rules in the Firebase Emulator before use. Never commit .env.local, service-account JSON, private keys or API tokens.
+```powershell
+npm --prefix functions install
+npm --prefix functions run build
+```
 
-See docs/ARCHITECTURE.md, docs/TEST_PLAN.md and docs/ROADMAP.md. Production deployment is intentionally held until tests pass and the owner approves release.
+6. Test Firestore rules locally:
+
+```powershell
+npx firebase emulators:exec --only firestore "npm run test:rules"
+```
+
+7. Run the application and use `/workspace` to create a test account and test business workspace. The callable functions must be running in the Functions emulator for tenant onboarding to work locally.
+
+## Quality checks
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npx firebase emulators:exec --only firestore "npm run test:rules"
+npm --prefix functions run build
+npm run build
+```
+
+## Important safety limits
+- Do not enter real customer, patient, student, financial or other sensitive records during testing.
+- The Super Admin console, subscriptions, payments, POS, inventory transactions, bookings, marketing, notifications and vertical workflows are not yet production implementations.
+- Before production, enable Firebase App Check, add server-side admin authentication/MFA, test Functions in the emulator, review the Firestore rules, and complete privacy/compliance review.
+- Never commit `.env.local`, service-account JSON, private keys or API tokens.
+- No deployment is authorized until all release gates pass and the owner approves it.
+
+See `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md` and `docs/ROADMAP.md`.
