@@ -24,11 +24,6 @@ export default function WorkspacePage() {
   const [tenants, setTenants] = useState<TenantRow[]>([]);
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
-    if (!auth) return;
-    return onAuthStateChanged(auth, setUser);
-  }, []);
-
   const loadTenants = useCallback(async () => {
     if (!app || !auth?.currentUser) return;
     const functions = getFunctions(app, "asia-south1");
@@ -38,8 +33,16 @@ export default function WorkspacePage() {
   }, []);
 
   useEffect(() => {
-    if (user) loadTenants().catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not load workspaces."));
-  }, [user, loadTenants]);
+    if (!auth) return;
+    return onAuthStateChanged(auth, (current) => {
+      setUser(current);
+      if (current) {
+        loadTenants().catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not load workspaces."));
+      } else {
+        setTenants([]);
+      }
+    });
+  }, [loadTenants]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
