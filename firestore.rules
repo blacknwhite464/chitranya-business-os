@@ -1,15 +1,48 @@
 rules_version = '2';
 service cloud.firestore {
- match /databases/{database}/documents {
-  function signedIn(){return request.auth != null;}
-  function isMember(tenantId){return signedIn() && exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)) && get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.active == true;}
-  function memberRole(tenantId){return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role;}
-  match /tenants/{tenantId} {
-   allow read: if isMember(tenantId);
-   allow create, update, delete: if false;
-   match /members/{userId} { allow read: if isMember(tenantId) && request.auth.uid == userId; allow write: if false; }
-   match /{document=**} { allow read: if isMember(tenantId); allow create, update, delete: if isMember(tenantId) && memberRole(tenantId) in ['owner','manager']; }
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function memberPath(tenantId, userId) {
+      return /databases/$(database)/documents/tenants/$(tenantId)/members/$(userId);
+    }
+    function isMember(tenantId) {
+      return signedIn()
+        && exists(memberPath(tenantId, request.auth.uid))
+        && get(memberPath(tenantId, request.auth.uid)).data.active == true;
+    }
+    function memberRole(tenantId) {
+      return get(memberPath(tenantId, request.auth.uid)).data.role;
+    }
+    function canManage(tenantId) {
+      return isMember(tenantId) && memberRole(tenantId) in ['owner', 'manager'];
+    }
+
+    match /tenants/{tenantId} {
+      allow read: if isMember(tenantId);
+      // Tenant creation, deletion and membership changes must use a trusted server.
+      allow create, update, delete: if false;
+
+      match /members/{userId} {
+        allow read: if isMember(tenantId)
+          && (request.auth.uid == userId || canManage(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      // Tenant-owned records. Membership documents are deliberately excluded.
+      match /{collection}/{documentId} {
+        allow read: if collection != 'members' && isMember(tenantId);
+        allow create, update, delete: if collection != 'members' && canManage(tenantId);
+      }
+      match /{collection}/{documentId}/{nested=**} {
+        allow read: if collection != 'members' && isMember(tenantId);
+        allow create, update, delete: if collection != 'members' && canManage(tenantId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
-  match /{document=**} { allow read, write: if false; }
- }
 }
