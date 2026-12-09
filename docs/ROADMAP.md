@@ -2,7 +2,7 @@
 
 1. Foundation: app shell, business catalogue, module definitions, tenant and role contracts.
 2. Identity and tenant provisioning: verified login, membership, onboarding and server-side authorisation.
-3. Core operations: tenant-scoped CRM contact capture, pending booking requests, catalogue, POS, inventory, supplier receiving, expense entry and basic sales/purchase/expense reports are implemented as early test-release workflows. Booking approval, rejection, cancellation and rescheduling are now implemented as staff-managed workflows; availability conflict detection, staff calendars, orders, billing and full staff administration remain outstanding.
+3. Core operations: tenant-scoped CRM contact capture, pending booking requests, catalogue, POS, inventory, supplier receiving, expense entry and basic sales/purchase/expense reports are implemented as early test-release workflows. Booking approval, rejection, cancellation and rescheduling are now implemented as staff-managed workflows; staff calendar with active staff assignment and overlap prevention is implemented; staff shifts/leave management, orders, billing and full staff administration remain outstanding.
 4. Vertical workflows: school, restaurant, hotel, hardware, clinic, pharmacy, gym, travel, consultancy, rentals, laundry, repair, real estate and custom types.
 5. Automation: event queue, schedules, retry/idempotency, approvals and audit log.
 6. Growth: consent-aware marketing, analytics and retention.
