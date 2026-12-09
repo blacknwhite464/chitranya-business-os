@@ -4,7 +4,8 @@ Nepal-first multi-tenant business operations platform. The repository is in deve
 
 ## Included foundation
 - 15 business vertical templates and shared module definitions.
-- Firebase email/password account creation and sign-in UI.
+- Firebase email/password account creation and sign-in UI with email verification.
+- Workspace operations screen for tenant-scoped product/service catalogue and general customer contacts (healthcare, pharmacy and school contacts are blocked pending privacy controls).
 - Trusted callable functions for tenant creation, membership invitation and listing the signed-in user's workspaces.
 - Tenant-scoped Firestore rules with owner/manager/staff roles and membership records protected from client writes.
 - Emulator-based security tests for unauthenticated access, tenant isolation, disabled users and role permissions.
