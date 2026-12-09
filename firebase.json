@@ -36,5 +36,12 @@
     "ui": {
       "enabled": false
     }
+  },
+  "functions": {
+    "source": "functions",
+    "codebase": "default",
+    "predeploy": [
+      "npm --prefix functions run build"
+    ]
   }
 }
