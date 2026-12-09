@@ -26,8 +26,11 @@ export default function OperationsPage() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setTenantId(params.get("tenantId") ?? "");
+    const frame = window.requestAnimationFrame(() => {
+      const params = new URLSearchParams(window.location.search);
+      setTenantId(params.get("tenantId") ?? "");
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   async function loadRecords() {
