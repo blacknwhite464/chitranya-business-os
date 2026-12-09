@@ -47,8 +47,9 @@ export default function InventoryPage() {
       const listProducts=httpsCallable<{tenantId:string;collection:"catalogueItems"},{records:Product[]}>(functions,"listTenantRecords");
       const listSuppliers=httpsCallable<{tenantId:string},{suppliers:Supplier[]}>(functions,"listTenantSuppliers");
       const listPurchases=httpsCallable<{tenantId:string},{purchases:Purchase[]}>(functions,"listTenantPurchases");
-      const [p,s,b]=await Promise.all([listProducts({tenantId:tenantId.trim(),collection:"catalogueItems"}),listSuppliers({tenantId:tenantId.trim()}),listPurchases({tenantId:tenantId.trim()})]);
-      setProducts(p.data.records);setSuppliers(s.data.suppliers);setPurchases(b.data.purchases);
+      const listMovements=httpsCallable<{tenantId:string},{movements:Movement[]}>(functions,"listStockMovements");
+      const [p,s,b,m]=await Promise.all([listProducts({tenantId:tenantId.trim(),collection:"catalogueItems"}),listSuppliers({tenantId:tenantId.trim()}),listPurchases({tenantId:tenantId.trim()}),listMovements({tenantId:tenantId.trim()})]);
+      setProducts(p.data.records);setSuppliers(s.data.suppliers);setPurchases(b.data.purchases);setMovements(m.data.movements);
       setSelectedId(current=>current&&p.data.records.some(item=>item.id===current)?current:p.data.records[0]?.id??"");
       setMessage("Inventory, suppliers and purchase history loaded.");
     }catch(error){setMessage(error instanceof Error?error.message:"Unable to load inventory.");}
