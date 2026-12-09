@@ -24,8 +24,11 @@ const InviteInput = z.object({
   role: z.enum(["manager", "staff", "accountant", "viewer"])
 });
 
-function requireUid(request: { auth?: { uid: string } | null }) {
+function requireUid(request: { auth?: { uid: string; token?: { email_verified?: boolean } } | null }) {
   if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Please sign in first.");
+  if (request.auth.token?.email_verified !== true) {
+    throw new HttpsError("failed-precondition", "Verify your email address before using business workspaces.");
+  }
   return request.auth.uid;
 }
 
