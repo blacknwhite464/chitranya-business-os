@@ -54,7 +54,7 @@ test("membership documents cannot be changed by clients", async () => {
   await assertFails(setDoc(doc(db, "tenants/alpha/members/new-user"), { role: "staff", active: true }));
 });
 
-test("disabled memberships are denied", async () => {
+test("server-owned sales, stock movements and audit logs cannot be written directly", async () => {\n  const db = env.authenticatedContext("owner-1").firestore();\n  await assertFails(setDoc(doc(db, "tenants/alpha/sales/fake-sale"), { total: 100 }));\n  await assertFails(setDoc(doc(db, "tenants/alpha/stockMovements/fake-movement"), { quantity: -1 }));\n  await assertFails(setDoc(doc(db, "tenants/alpha/auditLogs/fake-log"), { action: "forged" }));\n});\n\ntest("disabled memberships are denied", async () => {
   const db = env.authenticatedContext("inactive-1").firestore();
   await assertFails(getDoc(doc(db, "tenants/alpha/customers/customer-1")));
 });
