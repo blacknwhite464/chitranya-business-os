@@ -8,6 +8,8 @@ Nepal-first multi-tenant business operations platform. The repository is in deve
 - Workspace operations screen for tenant-scoped product/service catalogue and general customer contacts (healthcare, pharmacy and school contacts are blocked pending privacy controls).
 - Basic POS for supported non-sensitive business types, with transactional stock deduction, payment status and retry-safe sale creation.
 - Supplier directory and purchase receiving workflow with transactional stock increments, immutable purchase records, stock movement entries and audit logs.
+- Basic tenant-scoped CRM contacts with lead source/stage and explicit marketing-consent capture (no messaging connected).
+- Booking requests with server validation, retry-safe IDs, pending status and staff confirmation required.
 - Direct client writes to server-owned sales, purchases, suppliers, stock movement and audit collections are blocked by Firestore rules.
 - Trusted callable functions for tenant creation, membership invitation and listing the signed-in user's workspaces.
 - Tenant-scoped Firestore rules with owner/manager/staff roles and membership records protected from client writes.
@@ -65,7 +67,7 @@ npm run build
 ## Important safety limits
 - Do not enter real customer, patient, student, financial or other sensitive records during testing.
 - POS and stock receiving are early test-release workflows only; VAT invoices, accounting ledger, returns, discounts, purchase reconciliation, stock valuation and payment integrations are not implemented.
-- The Super Admin console, subscriptions, bookings, marketing, notifications and vertical workflows are not yet production implementations.
+- The Super Admin console, subscriptions, booking approval/rescheduling/cancellation, marketing automation, notifications and vertical workflows are not yet production implementations.
 - Before production, enable Firebase App Check, add server-side admin authentication/MFA, test Functions in the emulator, review the Firestore rules, and complete privacy/compliance review.
 - Never commit `.env.local`, service-account JSON, private keys or API tokens.
 - No deployment is authorized until all release gates pass and the owner approves it.
