@@ -302,3 +302,136 @@ export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async
   });
   return { id: ref.id, ok: true };
 });
+
+
+const SupplierInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  supplierId: z.string().min(1).max(128).optional(),
+  name: z.string().trim().min(2).max(120),
+  phone: z.string().trim().max(30).optional().default(""),
+  email: z.string().trim().email().max(160).optional().or(z.literal("")),
+  address: z.string().trim().max(240).optional().default(""),
+  note: z.string().trim().max(500).optional().default("")
+});
+
+export const listTenantSuppliers = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid supplier request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("suppliers").orderBy("updatedAt", "desc").limit(100).get();
+  return { suppliers: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
+
+export const saveTenantSupplier = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = SupplierInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Supplier details are invalid.");
+  const { tenantId, supplierId, ...data } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot manage suppliers.");
+  const tenant = await db.doc(`tenants/${tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  const ref = supplierId
+    ? db.doc(`tenants/${tenantId}/suppliers/${supplierId}`)
+    : db.collection("tenants").doc(tenantId).collection("suppliers").doc();
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  await db.runTransaction(async tx => {
+    tx.set(ref, { ...data, createdBy: uid, updatedBy: uid, updatedAt: FieldValue.serverTimestamp(), ...(supplierId ? {} : { createdAt: FieldValue.serverTimestamp() }) }, { merge: true });
+    tx.create(auditRef, { action: supplierId ? "supplier.updated" : "supplier.created", actorUid: uid, targetId: ref.id, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { id: ref.id, ok: true };
+});
+
+const PurchaseInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  supplierId: z.string().min(1).max(128).optional(),
+  supplierName: z.string().trim().min(2).max(120),
+  invoiceNumber: z.string().trim().max(80).optional().default(""),
+  note: z.string().trim().max(500).optional().default(""),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(128),
+    quantity: z.number().int().min(1).max(100000),
+    unitCost: z.number().finite().min(0).max(100000000)
+  })).min(1).max(50)
+});
+
+export const receivePurchase = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = PurchaseInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Purchase details are invalid.");
+  const { tenantId, supplierId, supplierName, invoiceNumber, note } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot receive stock purchases.");
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const tenant = await tenantRef.get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
+    throw new HttpsError("failed-precondition", "Purchases for healthcare, pharmacy and education require dedicated batch, expiry and privacy workflows and are disabled in this release.");
+  }
+  const quantities = new Map<string, { quantity: number; unitCost: number }>();
+  for (const item of parsed.data.items) {
+    const existing = quantities.get(item.productId);
+    if (existing) {
+      if (existing.unitCost !== item.unitCost) throw new HttpsError("invalid-argument", "Use one unit cost per product line in a purchase.");
+      existing.quantity += item.quantity;
+    } else quantities.set(item.productId, { quantity: item.quantity, unitCost: item.unitCost });
+  }
+  const purchaseRef = tenantRef.collection("purchases").doc(parsed.data.idempotencyKey);
+  const supplierRef = supplierId ? tenantRef.collection("suppliers").doc(supplierId) : null;
+  const productRefs = [...quantities.keys()].map(id => tenantRef.collection("catalogueItems").doc(id));
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const previous = await tx.get(purchaseRef);
+    if (previous.exists) {
+      const data = previous.data()!;
+      return { purchaseId: purchaseRef.id, total: Number(data.total ?? 0), replayed: true };
+    }
+    const supplierSnap = supplierRef ? await tx.get(supplierRef) : null;
+    if (supplierRef && !supplierSnap?.exists) throw new HttpsError("not-found", "Selected supplier was not found.");
+    const productSnaps = [];
+    for (const ref of productRefs) productSnaps.push(await tx.get(ref));
+    const lines: Array<{productId:string;name:string;sku:string;quantity:number;unitCost:number;lineTotal:number}> = [];
+    let total = 0;
+    for (let i = 0; i < productSnaps.length; i++) {
+      const snap = productSnaps[i];
+      if (!snap.exists) throw new HttpsError("not-found", "A selected product was not found.");
+      const item = quantities.get(snap.id)!;
+      const currentStock = Number(snap.get("stock") ?? 0);
+      if (!Number.isSafeInteger(currentStock) || currentStock < 0 || currentStock + item.quantity > 100000000) throw new HttpsError("failed-precondition", "Product stock is invalid or exceeds the allowed limit.");
+      const lineTotal = Math.round(item.quantity * item.unitCost * 100) / 100;
+      total += lineTotal;
+      lines.push({ productId: snap.id, name: String(snap.get("name") ?? ""), sku: String(snap.get("sku") ?? ""), quantity: item.quantity, unitCost: item.unitCost, lineTotal });
+    }
+    total = Math.round(total * 100) / 100;
+    for (let i = 0; i < productSnaps.length; i++) {
+      const snap = productSnaps[i];
+      const item = quantities.get(snap.id)!;
+      tx.update(productRefs[i], { stock: Number(snap.get("stock") ?? 0) + item.quantity, updatedAt: FieldValue.serverTimestamp() });
+      const movementRef = tenantRef.collection("stockMovements").doc(`${purchaseRef.id}_${snap.id}`);
+      tx.create(movementRef, { productId: snap.id, productName: String(snap.get("name") ?? ""), type: "purchase", quantity: item.quantity, referenceId: purchaseRef.id, actorUid: uid, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.create(purchaseRef, {
+      supplierId: supplierId ?? null, supplierName, invoiceNumber, note, items: lines,
+      total, currency: "NPR", status: "received", createdBy: uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "purchase.received", actorUid: uid, targetId: purchaseRef.id, amount: total, createdAt: FieldValue.serverTimestamp() });
+    return { purchaseId: purchaseRef.id, total, replayed: false };
+  });
+});
+
+export const listTenantPurchases = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid purchase request.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const tenant = await db.doc(`tenants/${parsed.data.tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
+    throw new HttpsError("failed-precondition", "Purchase records are disabled for this business type in this release.");
+  }
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("purchases").orderBy("createdAt", "desc").limit(50).get();
+  return { purchases: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
