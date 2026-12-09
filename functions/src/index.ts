@@ -124,6 +124,63 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
   return { ok: true };
 });
 
+const ModuleKey = z.enum(["customers", "catalogue", "bookings", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"]);
+const MODULES_BY_BUSINESS: Record<string, string[]> = {
+  school: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  restaurant: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  hotel: ["customers", "catalogue", "bookings", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  hardware: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  clinic: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  pharmacy: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  gym: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  travel: ["customers", "catalogue", "bookings", "orders", "billing", "staff", "crm", "reports", "automation"],
+  consultancy: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  "vehicle-rental": ["customers", "catalogue", "bookings", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  laundry: ["customers", "catalogue", "orders", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  "repair-workshop": ["customers", "catalogue", "orders", "inventory", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  "electronics-repair": ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  "real-estate": ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  custom: ["customers", "catalogue", "bookings", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"]
+};
+
+export const getTenantConfiguration = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const ref = db.doc(`tenants/${parsed.data.tenantId}`);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Workspace not found.");
+  const businessType = String(snap.get("businessType") ?? "custom");
+  const availableModules = MODULES_BY_BUSINESS[businessType] ?? MODULES_BY_BUSINESS.custom;
+  const enabledModules = (snap.get("enabledModules") as string[] | undefined) ?? availableModules;
+  return { tenantId: snap.id, name: String(snap.get("name") ?? ""), businessType, availableModules, enabledModules };
+});
+
+export const updateTenantModules = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({
+    tenantId: z.string().min(10).max(128),
+    modules: z.array(ModuleKey).max(10)
+  }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Module selection is invalid.");
+  const role = await requireTenantRole(parsed.data.tenantId, uid);
+  if (role !== "owner") throw new HttpsError("permission-denied", "Only the workspace owner can change enabled modules.");
+  const ref = db.doc(`tenants/${parsed.data.tenantId}`);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Workspace not found.");
+  const businessType = String(snap.get("businessType") ?? "custom");
+  const available = MODULES_BY_BUSINESS[businessType] ?? MODULES_BY_BUSINESS.custom;
+  const unique = [...new Set(parsed.data.modules)];
+  if (unique.some(module => !available.includes(module))) throw new HttpsError("invalid-argument", "This module is not available for the selected business template.");
+  const auditRef = ref.collection("auditLogs").doc();
+  await db.runTransaction(async tx => {
+    tx.update(ref, { enabledModules: unique, modulesUpdatedAt: FieldValue.serverTimestamp(), modulesUpdatedBy: uid });
+    tx.create(auditRef, { action: "tenant.modules.updated", actorUid: uid, enabledModules: unique, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { enabledModules: unique };
+});
+
 export const listMyTenants = onCall({ region, enforceAppCheck: false }, async (request) => {
   const uid = requireUid(request);
   const snapshot = await db.collection("users").doc(uid).collection("tenants").get();
