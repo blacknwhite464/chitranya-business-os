@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, signOut, User } from "firebase/auth";
+import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, signOut } from "firebase/auth";
+import type { User } from "firebase/auth";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { BUSINESS_TYPES } from "@/lib/business-types";
 import type { BusinessType } from "@/lib/business-types";
