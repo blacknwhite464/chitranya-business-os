@@ -5,7 +5,10 @@ Nepal-first multi-tenant business operations platform. The repository is in deve
 ## Included foundation
 - 15 business vertical templates and shared module definitions.
 - Firebase email/password account creation and sign-in UI with email verification.
-- Workspace operations screen for tenant-scoped product/service catalogue and general customer contacts (healthcare, pharmacy and school contacts are blocked pending privacy controls).\n- Basic POS for supported non-sensitive business types, with transactional stock deduction, payment status and retry-safe sale creation.\n- Supplier directory and purchase receiving workflow with transactional stock increments, immutable purchase records, stock movement entries and audit logs.\n- Direct client writes to server-owned sales, purchases, suppliers, stock movement and audit collections are blocked by Firestore rules.
+- Workspace operations screen for tenant-scoped product/service catalogue and general customer contacts (healthcare, pharmacy and school contacts are blocked pending privacy controls).
+- Basic POS for supported non-sensitive business types, with transactional stock deduction, payment status and retry-safe sale creation.
+- Supplier directory and purchase receiving workflow with transactional stock increments, immutable purchase records, stock movement entries and audit logs.
+- Direct client writes to server-owned sales, purchases, suppliers, stock movement and audit collections are blocked by Firestore rules.
 - Trusted callable functions for tenant creation, membership invitation and listing the signed-in user's workspaces.
 - Tenant-scoped Firestore rules with owner/manager/staff roles and membership records protected from client writes.
 - Emulator-based security tests for unauthenticated access, tenant isolation, disabled users and role permissions.
@@ -61,7 +64,8 @@ npm run build
 
 ## Important safety limits
 - Do not enter real customer, patient, student, financial or other sensitive records during testing.
-- POS and stock receiving are early test-release workflows only; VAT invoices, accounting ledger, returns, discounts, purchase reconciliation, stock valuation and payment integrations are not implemented.\n- The Super Admin console, subscriptions, bookings, marketing, notifications and vertical workflows are not yet production implementations.
+- POS and stock receiving are early test-release workflows only; VAT invoices, accounting ledger, returns, discounts, purchase reconciliation, stock valuation and payment integrations are not implemented.
+- The Super Admin console, subscriptions, bookings, marketing, notifications and vertical workflows are not yet production implementations.
 - Before production, enable Firebase App Check, add server-side admin authentication/MFA, test Functions in the emulator, review the Firestore rules, and complete privacy/compliance review.
 - Never commit `.env.local`, service-account JSON, private keys or API tokens.
 - No deployment is authorized until all release gates pass and the owner approves it.
