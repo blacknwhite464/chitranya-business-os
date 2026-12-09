@@ -71,8 +71,8 @@ export default function PosPage() {
     }
     setBusy(true); setMessage("");
     try {
-      const create = httpsCallable<{tenantId:string;paymentMethod:string;items:Array<{productId:string;quantity:number}>}, {saleId:string;total:number}>(functions,"createSale");
-      const result=await create({tenantId:tenantId.trim(),paymentMethod,items:cart.map(item=>({productId:item.productId,quantity:item.quantity}))});
+      const create = httpsCallable<{tenantId:string;idempotencyKey:string;paymentMethod:string;items:Array<{productId:string;quantity:number}>}, {saleId:string;total:number;replayed:boolean}>(functions,"createSale");
+      const result=await create({tenantId:tenantId.trim(),idempotencyKey:crypto.randomUUID(),paymentMethod,items:cart.map(item=>({productId:item.productId,quantity:item.quantity}))});
       setCart([]);
       setMessage(`Sale completed: NPR ${result.data.total.toLocaleString("en-NP",{minimumFractionDigits:2})}. Stock was updated.`);
       await loadData();
