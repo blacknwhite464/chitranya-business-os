@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions, firebaseConfigured } from "@/lib/firebase";
@@ -45,7 +46,7 @@ export default function OperationsPage() {
     } finally { setBusy(false); }
   }
 
-  async function saveRecord(event: React.FormEvent<HTMLFormElement>) {
+  async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!functions || !auth?.currentUser?.emailVerified || !tenantId.trim()) {
       setMessage("Sign in with a verified email and enter a valid workspace ID.");
