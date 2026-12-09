@@ -1,0 +1,61 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+
+const projectId = "chitranya-business-os-rules-test";
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules: await readFile(new URL("../firestore.rules", import.meta.url), "utf8") }
+  });
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "tenants/alpha/members/owner-1"), { role: "owner", active: true });
+    await setDoc(doc(db, "tenants/alpha/members/manager-1"), { role: "manager", active: true });
+    await setDoc(doc(db, "tenants/alpha/members/staff-1"), { role: "staff", active: true });
+    await setDoc(doc(db, "tenants/alpha/members/inactive-1"), { role: "owner", active: false });
+    await setDoc(doc(db, "tenants/beta/members/other-1"), { role: "owner", active: true });
+    await setDoc(doc(db, "tenants/alpha/customers/customer-1"), { name: "Test customer" });
+    await setDoc(doc(db, "tenants/beta/customers/customer-2"), { name: "Other tenant" });
+  });
+});
+
+after(async () => { await env?.cleanup(); });
+
+test("unauthenticated users cannot read tenant records", async () => {
+  const db = env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(db, "tenants/alpha/customers/customer-1")));
+});
+
+test("tenant members cannot access another tenant", async () => {
+  const db = env.authenticatedContext("staff-1").firestore();
+  await assertFails(getDoc(doc(db, "tenants/beta/customers/customer-2")));
+});
+
+test("active staff can read tenant data but cannot write", async () => {
+  const db = env.authenticatedContext("staff-1").firestore();
+  await assertSucceeds(getDoc(doc(db, "tenants/alpha/customers/customer-1")));
+  await assertFails(setDoc(doc(db, "tenants/alpha/customers/new"), { name: "Blocked" }));
+});
+
+test("owner and manager can manage tenant records", async () => {
+  for (const uid of ["owner-1", "manager-1"]) {
+    const db = env.authenticatedContext(uid).firestore();
+    await assertSucceeds(setDoc(doc(db, "tenants/alpha/customers/new-" + uid), { name: "Allowed" }));
+  }
+});
+
+test("membership documents cannot be changed by clients", async () => {
+  const db = env.authenticatedContext("owner-1").firestore();
+  await assertFails(updateDoc(doc(db, "tenants/alpha/members/staff-1"), { role: "owner" }));
+  await assertFails(setDoc(doc(db, "tenants/alpha/members/new-user"), { role: "staff", active: true }));
+});
+
+test("disabled memberships are denied", async () => {
+  const db = env.authenticatedContext("inactive-1").firestore();
+  await assertFails(getDoc(doc(db, "tenants/alpha/customers/customer-1")));
+});
