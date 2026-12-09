@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, firebaseConfigured, functions } from "@/lib/firebase";
-import { BUSINESS_TYPES, ModuleKey } from "@/lib/business-types";
+import { BUSINESS_TYPES, type ModuleKey } from "@/lib/business-types";
 
 type Config = { tenantId: string; name: string; businessType: string; availableModules: ModuleKey[]; enabledModules: ModuleKey[] };
 const MODULE_INFO: Record<ModuleKey, [string,string]> = {
