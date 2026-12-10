@@ -164,7 +164,8 @@ export const getTenantConfiguration = onCall({ region, enforceAppCheck: false },
   if (!snap.exists) throw new HttpsError("not-found", "Workspace not found.");
   const businessType = String(snap.get("businessType") ?? "custom");
   const availableModules = MODULES_BY_BUSINESS[businessType] ?? MODULES_BY_BUSINESS.custom;
-  const enabledModules = (snap.get("enabledModules") as string[] | undefined) ?? availableModules;
+  const savedModules = (snap.get("enabledModules") as string[] | undefined) ?? availableModules;
+  const enabledModules = savedModules.filter(module => availableModules.includes(module));
   return { tenantId: snap.id, name: String(snap.get("name") ?? ""), businessType, availableModules, enabledModules };
 });
 
