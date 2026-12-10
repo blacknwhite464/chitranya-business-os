@@ -25,3 +25,10 @@ test("server enforces enabled modules before protected workflows", () => {
     assert.ok(body.includes(module), handler + " must check the correct module");
   }
 });
+
+test("sensitive verticals remain gated until dedicated privacy workflows exist", () => {
+  for (const type of ["school", "clinic", "pharmacy"]) {
+    const pattern = new RegExp(type + ': \\["staff"\\]');
+    assert.match(source, pattern, type + " must expose only the safe staff module");
+  }
+});
