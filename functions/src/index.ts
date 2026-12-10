@@ -1148,3 +1148,5 @@ export const getBusinessReport = onCall({ region, enforceAppCheck: false }, asyn
     note: "Cash movement is sales minus recorded purchases and expenses. It is not accounting profit or net profit; unpaid credit sales, inventory valuation, tax, returns, depreciation and other accruals are not included. Queries are capped at 1,000 records per collection."
   };
 });
+
+export { superAdminListTenants, superAdminSetTenantStatus, superAdminListAuditLogs } from "./super-admin.js";
