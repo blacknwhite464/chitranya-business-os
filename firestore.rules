@@ -33,11 +33,11 @@ service cloud.firestore {
       // Tenant-owned records. Membership documents are deliberately excluded.
       match /{collection}/{documentId} {
         allow read: if collection != 'members' && isMember(tenantId);
-        allow create, update, delete: if !(collection in ['members', 'sales', 'stockMovements', 'auditLogs', 'purchases', 'suppliers', 'crmContacts', 'bookings', 'expenses', 'staffShifts', 'staffLeave']) && canManage(tenantId);
+        allow create, update, delete: if !(collection in ['members', 'sales', 'stockMovements', 'auditLogs', 'purchases', 'suppliers', 'crmContacts', 'bookings', 'expenses', 'staffShifts', 'staffLeave', 'workOrders']) && canManage(tenantId);
       }
       match /{collection}/{documentId}/{nested=**} {
         allow read: if collection != 'members' && isMember(tenantId);
-        allow create, update, delete: if !(collection in ['members', 'sales', 'stockMovements', 'auditLogs', 'purchases', 'suppliers', 'crmContacts', 'bookings', 'expenses', 'staffShifts', 'staffLeave']) && canManage(tenantId);
+        allow create, update, delete: if !(collection in ['members', 'sales', 'stockMovements', 'auditLogs', 'purchases', 'suppliers', 'crmContacts', 'bookings', 'expenses', 'staffShifts', 'staffLeave', 'workOrders']) && canManage(tenantId);
       }
     }
 
