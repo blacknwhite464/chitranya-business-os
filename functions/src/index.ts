@@ -760,6 +760,143 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
 
 
 
+
+const StaffShiftInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  staffUid: z.string().min(1).max(128),
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
+  endTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
+  active: z.boolean().default(true)
+});
+
+export const listStaffSchedules = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  const tenantRef = db.doc(`tenants/${parsed.data.tenantId}`);
+  const [members, shifts] = await Promise.all([
+    tenantRef.collection("members").where("active", "==", true).get(),
+    tenantRef.collection("staffShifts").get()
+  ]);
+  const staff = members.docs.filter(doc => ["owner", "manager", "staff"].includes(String(doc.get("role")))).map(doc => ({ uid: doc.id, role: String(doc.get("role")), active: true }));
+  return {
+    staff,
+    shifts: shifts.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+  };
+});
+
+export const saveStaffShift = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = StaffShiftInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Shift details are invalid.");
+  const { tenantId, staffUid, dayOfWeek, startTime, endTime, active } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can manage staff shifts.");
+  if (endTime <= startTime) throw new HttpsError("invalid-argument", "Shift end time must be later than start time. Overnight shifts must be split across two days.");
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const memberRef = tenantRef.collection("members").doc(staffUid);
+  const shiftRef = tenantRef.collection("staffShifts").doc(`${staffUid}_${dayOfWeek}`);
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  await db.runTransaction(async tx => {
+    const member = await tx.get(memberRef);
+    if (!member.exists || member.get("active") !== true || !["owner", "manager", "staff"].includes(String(member.get("role")))) {
+      throw new HttpsError("failed-precondition", "Selected team member is not active.");
+    }
+    tx.set(shiftRef, {
+      staffUid, dayOfWeek, startTime, endTime, active,
+      updatedBy: uid, updatedAt: FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.create(auditRef, { action: "staff.shift.updated", actorUid: uid, targetId: shiftRef.id, staffUid, dayOfWeek, active, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { id: shiftRef.id, saved: true };
+});
+
+const StaffLeaveInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  reason: z.string().trim().min(2).max(300)
+});
+
+export const createStaffLeaveRequest = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = StaffLeaveInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Leave request details are invalid.");
+  const { tenantId, idempotencyKey, startDate, endDate, reason } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot request leave.");
+  const start = new Date(`${startDate}T00:00:00+05:45`);
+  const end = new Date(`${endDate}T00:00:00+05:45`);
+  const today = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date()) + "T00:00:00+05:45");
+  const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+  if (!Number.isFinite(days) || days < 1 || days > 31 || end < start) throw new HttpsError("invalid-argument", "Leave must cover 1 to 31 calendar days.");
+  if (start < today) throw new HttpsError("invalid-argument", "Leave requests cannot start in the past.");
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const ref = tenantRef.collection("staffLeave").doc(idempotencyKey);
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) return;
+    tx.create(ref, {
+      staffUid: uid, startDate, endDate, startAt: start, endExclusive: new Date(end.getTime() + 86400000),
+      reason, status: "pending", requestedBy: uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "staff.leave.requested", actorUid: uid, targetId: ref.id, startDate, endDate, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { id: ref.id, status: "pending" };
+});
+
+export const listStaffLeaveRequests = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
+  const role = await requireTenantRole(parsed.data.tenantId, uid);
+  const ref = db.doc(`tenants/${parsed.data.tenantId}`).collection("staffLeave");
+  const snapshot = ["owner", "manager"].includes(role)
+    ? await ref.orderBy("createdAt", "desc").limit(200).get()
+    : await ref.where("staffUid", "==", uid).orderBy("createdAt", "desc").limit(100).get();
+  return { requests: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
+
+export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({
+    tenantId: z.string().min(10).max(128),
+    requestId: z.string().min(1).max(128),
+    decision: z.enum(["approved", "rejected"])
+  }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Leave review details are invalid.");
+  const { tenantId, requestId, decision } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can review leave.");
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const leaveRef = tenantRef.collection("staffLeave").doc(requestId);
+  const auditRef = tenantRef.collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const leave = await tx.get(leaveRef);
+    if (!leave.exists) throw new HttpsError("not-found", "Leave request was not found.");
+    if (leave.get("status") !== "pending") throw new HttpsError("failed-precondition", "This leave request has already been reviewed.");
+    if (decision === "approved") {
+      const staffUid = String(leave.get("staffUid"));
+      const conflicts = await tx.get(tenantRef.collection("bookings")
+        .where("assignedStaffUid", "==", staffUid)
+        .where("startsAt", ">=", leave.get("startAt"))
+        .where("startsAt", "<", leave.get("endExclusive"))
+        .limit(200));
+      const hasActiveBooking = conflicts.docs.some(doc => ["requested", "confirmed"].includes(String(doc.get("status"))));
+      if (hasActiveBooking) throw new HttpsError("failed-precondition", "This staff member has active bookings during the requested leave. Reassign or cancel those bookings first.");
+    }
+    tx.update(leaveRef, { status: decision, reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { action: `staff.leave.${decision}`, actorUid: uid, targetId: requestId, staffUid: leave.get("staffUid"), createdAt: FieldValue.serverTimestamp() });
+    return { id: requestId, status: decision };
+  });
+});
+
 const ExpenseInput = z.object({
   tenantId: z.string().min(10).max(128),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
