@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, firebaseConfigured, functions } from "@/lib/firebase";
@@ -40,7 +41,7 @@ export default function OrdersPage() {
     finally{setBusy(false);}
   }
 
-  async function create(event:React.FormEvent<HTMLFormElement>) {
+  async function create(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!functions||!tenantId.trim())return;
     setBusy(true);setMessage("");
