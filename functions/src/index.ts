@@ -894,10 +894,18 @@ export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
     if (decision === "approved") {
       const staffUid = String(leave.get("staffUid"));
       const conflicts = await tx.get(tenantRef.collection("bookings")
-        .where("startsAt", ">=", leave.get("startAt"))
+        .where("startsAt", ">=", new Date(leave.get("startAt").toDate().getTime() - 24 * 60 * 60000))
         .where("startsAt", "<", leave.get("endExclusive"))
         .limit(500));
-      const hasActiveBooking = conflicts.docs.some(doc => doc.get("assignedStaffUid") === staffUid && ["requested", "confirmed"].includes(String(doc.get("status"))));
+      const leaveStart = leave.get("startAt").toDate();
+      const leaveEnd = leave.get("endExclusive").toDate();
+      const hasActiveBooking = conflicts.docs.some(doc => {
+        if (doc.get("assignedStaffUid") !== staffUid || !["requested", "confirmed"].includes(String(doc.get("status")))) return false;
+        const bookingStart = doc.get("startsAt")?.toDate?.();
+        if (!bookingStart) return false;
+        const bookingEnd = new Date(bookingStart.getTime() + Number(doc.get("durationMinutes") ?? 60) * 60000);
+        return bookingStart < leaveEnd && leaveStart < bookingEnd;
+      });
       if (hasActiveBooking) throw new HttpsError("failed-precondition", "This staff member has active bookings during the requested leave. Reassign or cancel those bookings first.");
     }
     tx.update(leaveRef, { status: decision, reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
