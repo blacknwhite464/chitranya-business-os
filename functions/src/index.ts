@@ -143,6 +143,17 @@ const MODULES_BY_BUSINESS: Record<string, string[]> = {
   custom: ["customers", "catalogue", "bookings", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"]
 };
 
+async function requireEnabledModule(tenantId: string, module: string) {
+  const tenant = await db.doc(`tenants/${tenantId}`).get();
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  const businessType = String(tenant.get("businessType") ?? "custom");
+  const available = MODULES_BY_BUSINESS[businessType] ?? MODULES_BY_BUSINESS.custom;
+  const enabled = (tenant.get("enabledModules") as string[] | undefined) ?? available;
+  if (!available.includes(module) || !enabled.includes(module)) {
+    throw new HttpsError("failed-precondition", `The ${module} module is not enabled for this workspace.`);
+  }
+}
+
 export const getTenantConfiguration = onCall({ region, enforceAppCheck: false }, async (request) => {
   const uid = requireUid(request);
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
@@ -221,6 +232,7 @@ export const listTenantRecords = onCall({ region, enforceAppCheck: false }, asyn
   const parsed = z.object({ tenantId: z.string().min(10).max(128), collection: RecordCollection }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid business records request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, parsed.data.collection === "catalogueItems" ? "catalogue" : "customers");
   const tenant = await db.doc(`tenants/${parsed.data.tenantId}`).get();
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
   const businessType = tenant.get("businessType");
@@ -252,6 +264,7 @@ export const createSale = onCall({ region, enforceAppCheck: false }, async (requ
   if (!parsed.success) throw new HttpsError("invalid-argument", "Sale details are invalid.");
   const { tenantId, paymentMethod } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "billing");
   if (!["owner", "manager", "staff"].includes(role)) {
     throw new HttpsError("permission-denied", "Your role cannot create sales.");
   }
@@ -329,6 +342,7 @@ export const listTenantSales = onCall({ region, enforceAppCheck: false }, async 
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid sales request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "billing");
   const tenant = await db.doc(`tenants/${parsed.data.tenantId}`).get();
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
   if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
@@ -344,6 +358,7 @@ export const saveTenantRecord = onCall({ region, enforceAppCheck: false }, async
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid record details.");
   const { tenantId, collection, recordId } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, collection === "catalogueItems" ? "catalogue" : "customers");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create or edit business records.");
   const tenant = await db.doc(`tenants/${tenantId}`).get();
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
@@ -393,6 +408,7 @@ export const listTenantSuppliers = onCall({ region, enforceAppCheck: false }, as
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid supplier request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "inventory");
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("suppliers").orderBy("updatedAt", "desc").limit(100).get();
   return { suppliers: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
 });
@@ -403,6 +419,7 @@ export const saveTenantSupplier = onCall({ region, enforceAppCheck: false }, asy
   if (!parsed.success) throw new HttpsError("invalid-argument", "Supplier details are invalid.");
   const { tenantId, supplierId, ...data } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "inventory");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot manage suppliers.");
   const tenant = await db.doc(`tenants/${tenantId}`).get();
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
@@ -437,6 +454,7 @@ export const receivePurchase = onCall({ region, enforceAppCheck: false }, async 
   if (!parsed.success) throw new HttpsError("invalid-argument", "Purchase details are invalid.");
   const { tenantId, supplierId, supplierName, invoiceNumber, note } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "inventory");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot receive stock purchases.");
   const tenantRef = db.doc(`tenants/${tenantId}`);
   const tenant = await tenantRef.get();
@@ -501,6 +519,7 @@ export const listTenantPurchases = onCall({ region, enforceAppCheck: false }, as
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid purchase request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "inventory");
   const tenant = await db.doc(`tenants/${parsed.data.tenantId}`).get();
   if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
   if (["clinic", "pharmacy", "school"].includes(tenant.get("businessType"))) {
@@ -526,6 +545,7 @@ export const adjustStock = onCall({ region, enforceAppCheck: false }, async (req
   if (!parsed.success) throw new HttpsError("invalid-argument", "Stock adjustment details are invalid.");
   const { tenantId, idempotencyKey, productId, direction, quantity, reason } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "inventory");
   if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can adjust stock.");
   const tenantRef = db.doc(`tenants/${tenantId}`);
   const tenant = await tenantRef.get();
@@ -556,6 +576,7 @@ export const listStockMovements = onCall({ region, enforceAppCheck: false }, asy
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid stock movement request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "inventory");
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("stockMovements").orderBy("createdAt", "desc").limit(100).get();
   return { movements: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
 });
@@ -598,6 +619,7 @@ export const createCrmContact = onCall({ region, enforceAppCheck: false }, async
   if (!parsed.success) throw new HttpsError("invalid-argument", "CRM contact details are invalid.");
   const { tenantId, ...data } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "crm");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create CRM contacts.");
   await requireGeneralWorkflowTenant(tenantId);
   const ref = db.collection("tenants").doc(tenantId).collection("crmContacts").doc();
@@ -614,6 +636,7 @@ export const listCrmContacts = onCall({ region, enforceAppCheck: false }, async 
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid CRM request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "crm");
   await requireGeneralWorkflowTenant(parsed.data.tenantId);
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("crmContacts").orderBy("createdAt", "desc").limit(100).get();
   return { contacts: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
@@ -625,6 +648,7 @@ export const createBooking = onCall({ region, enforceAppCheck: false }, async (r
   if (!parsed.success) throw new HttpsError("invalid-argument", "Booking details are invalid.");
   const { tenantId, idempotencyKey, startsAt, durationMinutes, ...data } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "bookings");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create bookings.");
   await requireGeneralWorkflowTenant(tenantId);
   const start = new Date(startsAt);
@@ -655,6 +679,7 @@ export const listStaffCalendar = onCall({ region, enforceAppCheck: false }, asyn
   }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Calendar date range is invalid.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "bookings");
   await requireGeneralWorkflowTenant(parsed.data.tenantId);
   const from = new Date(parsed.data.from), to = new Date(parsed.data.to);
   if (to <= from || to.getTime() - from.getTime() > 31 * 86400000) throw new HttpsError("invalid-argument", "Calendar range must be between 1 and 31 days.");
@@ -679,6 +704,7 @@ export const listBookings = onCall({ region, enforceAppCheck: false }, async (re
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid booking request.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "bookings");
   await requireGeneralWorkflowTenant(parsed.data.tenantId);
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("bookings").orderBy("startsAt", "asc").limit(100).get();
   return { bookings: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) };
@@ -698,6 +724,7 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
   if (!parsed.success) throw new HttpsError("invalid-argument", "Booking update details are invalid.");
   const { tenantId, bookingId, action, startsAt, staffUid } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "bookings");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot update bookings.");
   await requireGeneralWorkflowTenant(tenantId);
   if (action === "assign_staff" && !staffUid) throw new HttpsError("invalid-argument", "Choose a staff member.");
@@ -783,6 +810,7 @@ export const listStaffSchedules = onCall({ region, enforceAppCheck: false }, asy
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
   const currentRole = await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "staff");
   const tenantRef = db.doc(`tenants/${parsed.data.tenantId}`);
   const [members, shifts] = await Promise.all([
     tenantRef.collection("members").where("active", "==", true).get(),
@@ -802,6 +830,7 @@ export const saveStaffShift = onCall({ region, enforceAppCheck: false }, async (
   if (!parsed.success) throw new HttpsError("invalid-argument", "Shift details are invalid.");
   const { tenantId, staffUid, dayOfWeek, startTime, endTime, active } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "staff");
   if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can manage staff shifts.");
   if (endTime <= startTime) throw new HttpsError("invalid-argument", "Shift end time must be later than start time. Overnight shifts must be split across two days.");
   const tenantRef = db.doc(`tenants/${tenantId}`);
@@ -837,6 +866,7 @@ export const createStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
   if (!parsed.success) throw new HttpsError("invalid-argument", "Leave request details are invalid.");
   const { tenantId, idempotencyKey, startDate, endDate, reason } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "staff");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot request leave.");
   const start = new Date(`${startDate}T00:00:00+05:45`);
   const end = new Date(`${endDate}T00:00:00+05:45`);
@@ -867,6 +897,7 @@ export const listStaffLeaveRequests = onCall({ region, enforceAppCheck: false },
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
   const role = await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "staff");
   const ref = db.doc(`tenants/${parsed.data.tenantId}`).collection("staffLeave");
   const snapshot = await ref.orderBy("createdAt", "desc").limit(200).get();
   const visible = ["owner", "manager"].includes(role) ? snapshot.docs : snapshot.docs.filter(doc => doc.get("staffUid") === uid);
@@ -883,6 +914,7 @@ export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
   if (!parsed.success) throw new HttpsError("invalid-argument", "Leave review details are invalid.");
   const { tenantId, requestId, decision } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "staff");
   if (!["owner", "manager"].includes(role)) throw new HttpsError("permission-denied", "Only owners and managers can review leave.");
   const tenantRef = db.doc(`tenants/${tenantId}`);
   const leaveRef = tenantRef.collection("staffLeave").doc(requestId);
@@ -934,6 +966,7 @@ export const createWorkOrder = onCall({ region, enforceAppCheck: false }, async 
   if (!parsed.success) throw new HttpsError("invalid-argument", "Order or job card details are invalid.");
   const { tenantId, idempotencyKey, dueAt, ...data } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "orders");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create orders or job cards.");
   await requireGeneralWorkflowTenant(tenantId);
   const ref = db.doc(`tenants/${tenantId}/workOrders/${idempotencyKey}`);
@@ -957,6 +990,7 @@ export const listWorkOrders = onCall({ region, enforceAppCheck: false }, async (
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
   await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "orders");
   await requireGeneralWorkflowTenant(parsed.data.tenantId);
   const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("workOrders").orderBy("createdAt", "desc").limit(100).get();
   return { orders: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
@@ -972,6 +1006,7 @@ export const updateWorkOrder = onCall({ region, enforceAppCheck: false }, async 
   if (!parsed.success) throw new HttpsError("invalid-argument", "Work order update is invalid.");
   const { tenantId, orderId, action } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "orders");
   if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot update orders.");
   await requireGeneralWorkflowTenant(tenantId);
   const ref = db.doc(`tenants/${tenantId}/workOrders/${orderId}`);
@@ -1009,6 +1044,7 @@ export const createExpense = onCall({ region, enforceAppCheck: false }, async (r
   if (!parsed.success) throw new HttpsError("invalid-argument", "Expense details are invalid.");
   const { tenantId, idempotencyKey, expenseDate, ...data } = parsed.data;
   const role = await requireTenantRole(tenantId, uid);
+  await requireEnabledModule(tenantId, "reports");
   if (!["owner", "manager", "accountant"].includes(role)) {
     throw new HttpsError("permission-denied", "Only owners, managers or accountants can record expenses.");
   }
@@ -1042,6 +1078,7 @@ export const getBusinessReport = onCall({ region, enforceAppCheck: false }, asyn
   const parsed = ReportInput.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Report date range is invalid.");
   const role = await requireTenantRole(parsed.data.tenantId, uid);
+  await requireEnabledModule(parsed.data.tenantId, "reports");
   if (!["owner", "manager", "accountant", "viewer"].includes(role)) {
     throw new HttpsError("permission-denied", "Your role cannot view business reports.");
   }
