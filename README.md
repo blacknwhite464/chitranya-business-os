@@ -92,3 +92,18 @@ The `/staff` workspace supports one recurring shift per staff member per weekday
 
 ## Module access enforcement
 Callable functions check the workspace's enabled modules server-side. The module catalogue does not grant access by itself, and vertical-specific capabilities remain gated until their dedicated workflows and privacy controls are implemented.
+
+
+## Super Admin bootstrap (owner-operated)
+
+The Super Admin console is protected by a Firebase custom claim (`platformAdmin: true`) and requires a sign-in session that completed Firebase multi-factor authentication. Do not grant this claim to tenant users.
+
+1. Enable and require MFA for the designated administrator in Firebase Authentication.
+2. On a trusted administrator workstation, authenticate Google Cloud Application Default Credentials against the correct Firebase project (for example, `gcloud auth application-default login`) and select the intended project.
+3. From the `functions` directory, run `npm run admin:grant -- <firebase-auth-uid>`.
+4. The script preserves existing custom claims and revokes refresh tokens. The administrator must sign in again and complete MFA.
+5. Deploy Functions and Hosting only after emulator and staging tests pass and the project owner explicitly approves deployment.
+
+The Super Admin callable endpoints verify both the custom claim and the MFA second-factor claim on every request. Tenant suspension/reactivation requires a reason and writes a platform audit event. Never add a public callable endpoint that grants administrator claims.
+
+**Current limitation:** this is the first tenant-governance slice, not a completed subscription/billing or full platform operations console. Firebase project configuration, MFA enrollment policy, App Check enforcement, emulator integration tests and staging verification are still required before production use.
