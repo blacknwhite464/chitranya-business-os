@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { httpsCallable } from "firebase/functions";
 import { auth, firebaseConfigured, functions } from "@/lib/firebase";
@@ -52,7 +53,7 @@ export default function StaffPage() {
     } finally { setBusy(false); }
   }
 
-  async function saveShift(event: React.FormEvent<HTMLFormElement>) {
+  async function saveShift(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!functions || !tenantId.trim() || !staffUid) return;
     setBusy(true); setMessage("");
@@ -66,7 +67,7 @@ export default function StaffPage() {
     finally { setBusy(false); }
   }
 
-  async function submitLeave(event: React.FormEvent<HTMLFormElement>) {
+  async function submitLeave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!functions || !tenantId.trim()) return;
     setBusy(true); setMessage("");
