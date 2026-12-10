@@ -158,7 +158,7 @@ export const getTenantConfiguration = onCall({ region, enforceAppCheck: false },
   const uid = requireUid(request);
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
-  await requireTenantRole(parsed.data.tenantId, uid);
+  const role = await requireTenantRole(parsed.data.tenantId, uid);
   const ref = db.doc(`tenants/${parsed.data.tenantId}`);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError("not-found", "Workspace not found.");
@@ -166,7 +166,7 @@ export const getTenantConfiguration = onCall({ region, enforceAppCheck: false },
   const availableModules = MODULES_BY_BUSINESS[businessType] ?? MODULES_BY_BUSINESS.custom;
   const savedModules = (snap.get("enabledModules") as string[] | undefined) ?? availableModules;
   const enabledModules = savedModules.filter(module => availableModules.includes(module));
-  return { tenantId: snap.id, name: String(snap.get("name") ?? ""), businessType, availableModules, enabledModules };
+  return { tenantId: snap.id, name: String(snap.get("name") ?? ""), businessType, role, availableModules, enabledModules };
 });
 
 export const updateTenantModules = onCall({ region, enforceAppCheck: false }, async (request) => {
