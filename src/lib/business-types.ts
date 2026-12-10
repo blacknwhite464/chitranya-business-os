@@ -3,12 +3,12 @@ export type ModuleKey = "customers"|"catalogue"|"bookings"|"orders"|"inventory"|
 export interface BusinessTypeDefinition { id: BusinessType; name: string; description: string; modules: ModuleKey[]; workflows: string[]; }
 const common: ModuleKey[] = ["customers","catalogue","billing","staff","crm","reports","automation"];
 export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
-{id:"school",name:"School & Education",description:"Admissions, classes, attendance, fees and results.",modules:[...common,"bookings"],workflows:["admissions","student-attendance","fee-collection","exam-results"]},
+{id:"school",name:"School & Education",description:"Admissions, classes, attendance, fees and results.",modules:["staff"],workflows:["admissions","student-attendance","fee-collection","exam-results"]},
 {id:"restaurant",name:"Restaurant & Cafe",description:"Menu, table orders, kitchen flow and customer loyalty.",modules:[...common,"orders","inventory"],workflows:["table-orders","kitchen-tickets","menu-management","reservations"]},
 {id:"hotel",name:"Hotel & Lodge",description:"Room availability, reservations, check-in and housekeeping.",modules:[...common,"bookings","inventory"],workflows:["room-booking","check-in-out","housekeeping"]},
 {id:"hardware",name:"Hardware & Construction",description:"Products, stock, quotations, suppliers and sales.",modules:[...common,"orders","inventory"],workflows:["product-sales","supplier-purchase","quotations","stock-alerts"]},
-{id:"clinic",name:"Clinic & Hospital",description:"Appointment and administrative workflows with strict privacy controls.",modules:[...common,"bookings"],workflows:["appointments","visit-administration","consent-and-audit"]},
-{id:"pharmacy",name:"Pharmacy",description:"Product stock, batch and expiry tracking, and billing.",modules:[...common,"orders","inventory"],workflows:["batch-tracking","expiry-alerts","point-of-sale"]},
+{id:"clinic",name:"Clinic & Hospital",description:"Appointment and administrative workflows with strict privacy controls.",modules:["staff"],workflows:["appointments","visit-administration","consent-and-audit"]},
+{id:"pharmacy",name:"Pharmacy",description:"Product stock, batch and expiry tracking, and billing.",modules:["staff"],workflows:["batch-tracking","expiry-alerts","point-of-sale"]},
 {id:"gym",name:"Gym & Fitness",description:"Memberships, renewals, classes and attendance.",modules:[...common,"bookings"],workflows:["memberships","renewals","class-bookings","attendance"]},
 {id:"travel",name:"Travel & Tours",description:"Packages, enquiries, bookings and itinerary management.",modules:[...common,"bookings","orders"],workflows:["trip-enquiries","package-bookings","itineraries"]},
 {id:"consultancy",name:"Consultancy",description:"Leads, appointments, projects and client follow-up.",modules:[...common,"bookings"],workflows:["lead-pipeline","consultations","project-tracking"]},
