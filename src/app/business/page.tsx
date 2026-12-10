@@ -34,12 +34,14 @@ export default function BusinessHomePage() {
 
   useEffect(()=>{
     if(!tenantId||!auth||!functions)return;
-    return onAuthStateChanged(auth,async user=>{
+    const activeAuth = auth;
+    const activeFunctions = functions;
+    return onAuthStateChanged(activeAuth,async user=>{
       if(!user){setMessage("Sign in with the account that belongs to this workspace.");setLoading(false);return;}
       if(!user.emailVerified){setMessage("Verify your email before opening a business workspace.");setLoading(false);return;}
       setLoading(true);setMessage("");
       try{
-        const result=await httpsCallable<{tenantId:string},Config>(functions,"getTenantConfiguration")({tenantId});
+        const result=await httpsCallable<{tenantId:string},Config>(activeFunctions,"getTenantConfiguration")({tenantId});
         setConfig(result.data);
       }catch(error){setMessage(error instanceof Error?error.message:"Could not load this workspace.");}
       finally{setLoading(false);}
