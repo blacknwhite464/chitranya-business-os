@@ -745,6 +745,14 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
         return nextStart < otherEnd && otherStart < nextEnd;
       });
       if (hasConflict) throw new HttpsError("already-exists", "This staff member already has an overlapping booking.");
+      const leaveRequests = await tx.get(tenantRef.collection("staffLeave").where("staffUid", "==", targetStaffUid).limit(200));
+      const onApprovedLeave = leaveRequests.docs.some(item => {
+        if (item.get("status") !== "approved") return false;
+        const leaveStart = item.get("startAt")?.toDate?.();
+        const leaveEnd = item.get("endExclusive")?.toDate?.();
+        return Boolean(leaveStart && leaveEnd && leaveStart < nextEnd && nextStart < leaveEnd);
+      });
+      if (onApprovedLeave) throw new HttpsError("failed-precondition", "This staff member is on approved leave during the booking time.");
     }
     tx.update(bookingRef, update);
     tx.create(auditRef, {
@@ -833,22 +841,24 @@ export const createStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
   const end = new Date(`${endDate}T00:00:00+05:45`);
   const today = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date()) + "T00:00:00+05:45");
   const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
-  if (!Number.isFinite(days) || days < 1 || days > 31 || end < start) throw new HttpsError("invalid-argument", "Leave must cover 1 to 31 calendar days.");
+  const validDate = (value: string, date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(date) === value;
+  if (!validDate(startDate, start) || !validDate(endDate, end) || !Number.isFinite(days) || days < 1 || days > 31 || end < start) throw new HttpsError("invalid-argument", "Leave must cover 1 to 31 calendar days.");
   if (start < today) throw new HttpsError("invalid-argument", "Leave requests cannot start in the past.");
   const tenantRef = db.doc(`tenants/${tenantId}`);
   const ref = tenantRef.collection("staffLeave").doc(idempotencyKey);
   const auditRef = tenantRef.collection("auditLogs").doc();
-  await db.runTransaction(async tx => {
+  const status = await db.runTransaction(async tx => {
     const previous = await tx.get(ref);
-    if (previous.exists) return;
+    if (previous.exists) return String(previous.get("status") ?? "pending");
     tx.create(ref, {
       staffUid: uid, startDate, endDate, startAt: start, endExclusive: new Date(end.getTime() + 86400000),
       reason, status: "pending", requestedBy: uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     });
     tx.create(auditRef, { action: "staff.leave.requested", actorUid: uid, targetId: ref.id, startDate, endDate, createdAt: FieldValue.serverTimestamp() });
+    return "pending";
   });
-  return { id: ref.id, status: "pending" };
+  return { id: ref.id, status };
 });
 
 export const listStaffLeaveRequests = onCall({ region, enforceAppCheck: false }, async (request) => {
@@ -857,10 +867,9 @@ export const listStaffLeaveRequests = onCall({ region, enforceAppCheck: false },
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
   const role = await requireTenantRole(parsed.data.tenantId, uid);
   const ref = db.doc(`tenants/${parsed.data.tenantId}`).collection("staffLeave");
-  const snapshot = ["owner", "manager"].includes(role)
-    ? await ref.orderBy("createdAt", "desc").limit(200).get()
-    : await ref.where("staffUid", "==", uid).orderBy("createdAt", "desc").limit(100).get();
-  return { requests: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+  const snapshot = await ref.orderBy("createdAt", "desc").limit(200).get();
+  const visible = ["owner", "manager"].includes(role) ? snapshot.docs : snapshot.docs.filter(doc => doc.get("staffUid") === uid);
+  return { requests: visible.map(doc => ({ id: doc.id, ...doc.data() })) };
 });
 
 export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }, async (request) => {
@@ -884,11 +893,10 @@ export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
     if (decision === "approved") {
       const staffUid = String(leave.get("staffUid"));
       const conflicts = await tx.get(tenantRef.collection("bookings")
-        .where("assignedStaffUid", "==", staffUid)
         .where("startsAt", ">=", leave.get("startAt"))
         .where("startsAt", "<", leave.get("endExclusive"))
-        .limit(200));
-      const hasActiveBooking = conflicts.docs.some(doc => ["requested", "confirmed"].includes(String(doc.get("status"))));
+        .limit(500));
+      const hasActiveBooking = conflicts.docs.some(doc => doc.get("assignedStaffUid") === staffUid && ["requested", "confirmed"].includes(String(doc.get("status"))));
       if (hasActiveBooking) throw new HttpsError("failed-precondition", "This staff member has active bookings during the requested leave. Reassign or cancel those bookings first.");
     }
     tx.update(leaveRef, { status: decision, reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
