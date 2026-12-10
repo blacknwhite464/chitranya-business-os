@@ -8,9 +8,12 @@ Nepal-first multi-tenant business operations platform. The repository is in deve
 - Workspace operations screen for tenant-scoped product/service catalogue and general customer contacts (healthcare, pharmacy and school contacts are blocked pending privacy controls).
 - Basic POS for supported non-sensitive business types, with transactional stock deduction, payment status and retry-safe sale creation.
 - Supplier directory and purchase receiving workflow with transactional stock increments, immutable purchase records, stock movement entries and audit logs.
-- Basic tenant-scoped CRM contacts with lead source/stage and explicit marketing-consent capture (no messaging connected).
+- Tenant-scoped CRM contacts with lead source/stage and explicit marketing-consent capture (no messaging connected).
+- Orders, repair job cards, service tickets and reservations with audited status transitions.
+- Staff weekly shifts, leave requests and owner/manager approval; booking assignment and leave approval check for schedule conflicts.
+- Server-side module entitlements: disabling a tenant module blocks its callable workflows, not just its navigation link.
 - Booking requests with server validation, retry-safe IDs, pending status and staff confirmation required.
-- Direct client writes to server-owned sales, purchases, suppliers, stock movement and audit collections are blocked by Firestore rules.
+- Direct client writes to server-owned sales, purchases, suppliers, stock movements, staff shifts, leave requests, work orders and audit collections are blocked by Firestore rules.
 - Trusted callable functions for tenant creation, membership invitation and listing the signed-in user's workspaces.
 - Tenant-scoped Firestore rules with owner/manager/staff roles and membership records protected from client writes.
 - Emulator-based security tests for unauthenticated access, tenant isolation, disabled users and role permissions.
@@ -67,7 +70,7 @@ npm run build
 ## Important safety limits
 - Do not enter real customer, patient, student, financial or other sensitive records during testing.
 - POS and stock receiving are early test-release workflows only; VAT invoices, accounting ledger, returns, discounts, purchase reconciliation, stock valuation and payment integrations are not implemented.
-- The Super Admin console, subscriptions, booking approval/rescheduling/cancellation, marketing automation, notifications and vertical workflows are not yet production implementations.
+- The Super Admin console, subscription billing, payment gateway integration, full accounting/VAT, marketing automation, notifications and dedicated vertical workflows are not yet production implementations.
 - Before production, enable Firebase App Check, add server-side admin authentication/MFA, test Functions in the emulator, review the Firestore rules, and complete privacy/compliance review.
 - Never commit `.env.local`, service-account JSON, private keys or API tokens.
 - No deployment is authorized until all release gates pass and the owner approves it.
@@ -76,7 +79,7 @@ See `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md` and `docs/ROADMAP.md`.
 
 
 ## Staff calendar
-The early test workflow includes a tenant-scoped staff calendar for booking windows, active team member assignment, and server-side prevention of overlapping bookings for the same staff member. Staff shifts, leave, working hours, and production-grade availability rules are not yet included. Expense reports use the recorded expense date rather than the expense creation timestamp.
+The early test workflow includes a tenant-scoped staff calendar for booking windows, active team member assignment, and server-side prevention of overlapping bookings for the same staff member. Weekly shift templates and leave approval are included in the test workflow. Time tracking, payroll, holiday calendars, working-hour enforcement and production-grade availability rules are not yet included. Expense reports use the recorded expense date rather than the expense creation timestamp.
 
 ## Tenant module configuration
-Workspace owners can load their workspace configuration and enable or disable supported modules. Server-side validation limits each workspace to the module set allowed by its business template and writes an audit event. Vertical workflow names are a catalogue of planned capabilities; not every vertical workflow has a dedicated production-ready screen yet.
+Workspace owners can load their workspace configuration and enable or disable supported modules. Server-side validation limits each workspace to the module set allowed by its business template and writes an audit event. Vertical workflow names are a catalogue of planned capabilities; not every vertical workflow has a dedicated production-ready screen yet.\n\n## Orders and work tracking\nThe `/orders` workspace supports customer orders, repair job cards, service tickets and reservations with server-validated state transitions. It is a shared operational foundation, not a complete restaurant POS, repair diagnostics, hotel reservation or rental-fleet system.\n\n## Staff management\nThe `/staff` workspace supports one recurring shift per staff member per weekday, leave requests up to 31 days, manager approval and conflict checks against active bookings. Direct client writes are denied; all changes go through authenticated callable functions and audit logs.\n\n## Module access enforcement\nCallable functions check the workspace's enabled modules server-side. The module catalogue does not grant access by itself, and vertical-specific capabilities remain gated until their dedicated workflows and privacy controls are implemented.\n
