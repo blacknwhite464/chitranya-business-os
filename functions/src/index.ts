@@ -33,12 +33,17 @@ function requireUid(request: { auth?: { uid: string; token?: { email_verified?: 
 }
 
 async function requireTenantRole(tenantId: string, uid: string) {
-  const ref = db.doc(`tenants/${tenantId}/members/${uid}`);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.active !== true) {
+  const tenantRef = db.doc(`tenants/${tenantId}`);
+  const memberRef = tenantRef.collection("members").doc(uid);
+  const [tenant, member] = await Promise.all([tenantRef.get(), memberRef.get()]);
+  if (!tenant.exists) throw new HttpsError("not-found", "Business workspace not found.");
+  if (tenant.get("status") !== "active") {
+    throw new HttpsError("permission-denied", "This business workspace is suspended. Contact platform support.");
+  }
+  if (!member.exists || member.data()?.active !== true) {
     throw new HttpsError("permission-denied", "You are not an active member of this business.");
   }
-  return snap.data()?.role as string;
+  return member.data()?.role as string;
 }
 
 export const createTenant = onCall({ region, enforceAppCheck: false }, async (request) => {
