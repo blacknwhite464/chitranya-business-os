@@ -914,6 +914,85 @@ export const reviewStaffLeaveRequest = onCall({ region, enforceAppCheck: false }
   });
 });
 
+
+const WorkOrderInput = z.object({
+  tenantId: z.string().min(10).max(128),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  kind: z.enum(["order", "job_card", "service_ticket", "reservation"]),
+  customerName: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(5).max(30),
+  title: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(1000).optional().default(""),
+  priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
+  dueAt: z.string().datetime({ offset: true }).optional(),
+  estimatedAmount: z.number().finite().min(0).max(100000000).optional()
+});
+
+export const createWorkOrder = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = WorkOrderInput.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Order or job card details are invalid.");
+  const { tenantId, idempotencyKey, dueAt, ...data } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot create orders or job cards.");
+  await requireGeneralWorkflowTenant(tenantId);
+  const ref = db.doc(`tenants/${tenantId}/workOrders/${idempotencyKey}`);
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  const result = await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) return { id: ref.id, status: String(previous.get("status") ?? "open"), replayed: true };
+    tx.create(ref, {
+      ...data, ...(dueAt ? { dueAt: new Date(dueAt) } : {}),
+      status: "open", createdBy: uid, updatedBy: uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, { action: "work-order.created", actorUid: uid, targetId: ref.id, kind: data.kind, createdAt: FieldValue.serverTimestamp() });
+    return { id: ref.id, status: "open", replayed: false };
+  });
+  return result;
+});
+
+export const listWorkOrders = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
+  await requireTenantRole(parsed.data.tenantId, uid);
+  await requireGeneralWorkflowTenant(parsed.data.tenantId);
+  const snapshot = await db.collection("tenants").doc(parsed.data.tenantId).collection("workOrders").orderBy("createdAt", "desc").limit(100).get();
+  return { orders: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+});
+
+export const updateWorkOrder = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const uid = requireUid(request);
+  const parsed = z.object({
+    tenantId: z.string().min(10).max(128),
+    orderId: z.string().min(1).max(128),
+    action: z.enum(["start", "hold", "resume", "complete", "cancel", "reopen"])
+  }).safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Work order update is invalid.");
+  const { tenantId, orderId, action } = parsed.data;
+  const role = await requireTenantRole(tenantId, uid);
+  if (!["owner", "manager", "staff"].includes(role)) throw new HttpsError("permission-denied", "Your role cannot update orders.");
+  await requireGeneralWorkflowTenant(tenantId);
+  const ref = db.doc(`tenants/${tenantId}/workOrders/${orderId}`);
+  const auditRef = db.collection("tenants").doc(tenantId).collection("auditLogs").doc();
+  return await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Order or job card was not found.");
+    const current = String(snap.get("status") ?? "open");
+    const allowed: Record<string, string[]> = {
+      start: ["open"], hold: ["in_progress"], resume: ["on_hold"],
+      complete: ["in_progress", "on_hold"], cancel: ["open", "in_progress", "on_hold"],
+      reopen: ["completed", "cancelled"]
+    };
+    if (!allowed[action].includes(current)) throw new HttpsError("failed-precondition", "This status transition is not allowed.");
+    const nextStatus = action === "start" ? "in_progress" : action === "hold" ? "on_hold" : action === "resume" || action === "reopen" ? "in_progress" : action === "complete" ? "completed" : action === "cancel" ? "cancelled" : current;
+    tx.update(ref, { status: nextStatus, updatedBy: uid, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { action: `work-order.${action}`, actorUid: uid, targetId: orderId, previousStatus: current, nextStatus, createdAt: FieldValue.serverTimestamp() });
+    return { id: orderId, status: nextStatus };
+  });
+});
+
 const ExpenseInput = z.object({
   tenantId: z.string().min(10).max(128),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
