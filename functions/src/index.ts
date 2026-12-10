@@ -126,12 +126,12 @@ export const inviteTenantMember = onCall({ region, enforceAppCheck: false }, asy
 
 const ModuleKey = z.enum(["customers", "catalogue", "bookings", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"]);
 const MODULES_BY_BUSINESS: Record<string, string[]> = {
-  school: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
+  school: ["staff"],
   restaurant: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
   hotel: ["customers", "catalogue", "bookings", "inventory", "billing", "staff", "crm", "reports", "automation"],
   hardware: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
-  clinic: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
-  pharmacy: ["customers", "catalogue", "orders", "inventory", "billing", "staff", "crm", "reports", "automation"],
+  clinic: ["staff"],
+  pharmacy: ["staff"],
   gym: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
   travel: ["customers", "catalogue", "bookings", "orders", "billing", "staff", "crm", "reports", "automation"],
   consultancy: ["customers", "catalogue", "bookings", "billing", "staff", "crm", "reports", "automation"],
