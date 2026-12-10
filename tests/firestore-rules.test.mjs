@@ -19,6 +19,8 @@ before(async () => {
     await setDoc(doc(db, "tenants/alpha/members/inactive-1"), { role: "owner", active: false });
     await setDoc(doc(db, "tenants/beta/members/other-1"), { role: "owner", active: true });
     await setDoc(doc(db, "tenants/alpha/customers/customer-1"), { name: "Test customer" });
+    await setDoc(doc(db, "tenants/alpha/staffShifts/seed-shift"), { staffUid: "staff-1", dayOfWeek: 1 });
+    await setDoc(doc(db, "tenants/alpha/staffLeave/seed-leave"), { staffUid: "staff-1", status: "pending" });
     await setDoc(doc(db, "tenants/beta/customers/customer-2"), { name: "Other tenant" });
   });
 });
@@ -62,7 +64,9 @@ test("server-owned sales, stock movements and audit logs cannot be written direc
   await assertFails(setDoc(doc(db, "tenants/alpha/purchases/fake-purchase"), { total: 500 }));
   await assertFails(setDoc(doc(db, "tenants/alpha/suppliers/fake-supplier"), { name: "Forged Supplier" }));
   await assertFails(setDoc(doc(db, "tenants/alpha/expenses/fake-expense"), { amount: 100 }));
-  for (const collection of ["sales", "stockMovements", "auditLogs", "purchases", "suppliers", "crmContacts", "bookings", "expenses"]) {
+  await assertFails(setDoc(doc(db, "tenants/alpha/staffShifts/fake-shift"), { staffUid: "staff-1" }));
+  await assertFails(setDoc(doc(db, "tenants/alpha/staffLeave/fake-leave"), { staffUid: "staff-1", status: "approved" }));
+  for (const collection of ["sales", "stockMovements", "auditLogs", "purchases", "suppliers", "crmContacts", "bookings", "expenses", "staffShifts", "staffLeave"]) {
     await assertFails(setDoc(doc(db, `tenants/alpha/${collection}/fake-parent/entries/fake-child`), { forged: true }));
   }
 });
