@@ -782,7 +782,7 @@ export const listStaffSchedules = onCall({ region, enforceAppCheck: false }, asy
   const uid = requireUid(request);
   const parsed = z.object({ tenantId: z.string().min(10).max(128) }).safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Workspace ID is invalid.");
-  await requireTenantRole(parsed.data.tenantId, uid);
+  const currentRole = await requireTenantRole(parsed.data.tenantId, uid);
   const tenantRef = db.doc(`tenants/${parsed.data.tenantId}`);
   const [members, shifts] = await Promise.all([
     tenantRef.collection("members").where("active", "==", true).get(),
@@ -790,6 +790,7 @@ export const listStaffSchedules = onCall({ region, enforceAppCheck: false }, asy
   ]);
   const staff = members.docs.filter(doc => ["owner", "manager", "staff"].includes(String(doc.get("role")))).map(doc => ({ uid: doc.id, role: String(doc.get("role")), active: true }));
   return {
+    currentRole,
     staff,
     shifts: shifts.docs.map(doc => ({ id: doc.id, ...doc.data() }))
   };
