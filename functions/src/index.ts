@@ -793,7 +793,6 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
         const shift = configuredShifts.docs.find(item => Number(item.get("dayOfWeek")) === weekday && item.get("active") === true);
         const shiftEndMinutes = shift ? Number(String(shift.get("endTime")).slice(0, 2)) * 60 + Number(String(shift.get("endTime")).slice(3, 5)) : -1;
         const shiftStart = shift ? String(shift.get("startTime")) : "";
-        const shiftEnd = shift ? String(shift.get("endTime")) : "";
         if (!shift || startClock < shiftStart || endMinutes > shiftEndMinutes) {
           throw new HttpsError("failed-precondition", "The booking must fit inside this staff member's active weekly shift.");
         }
