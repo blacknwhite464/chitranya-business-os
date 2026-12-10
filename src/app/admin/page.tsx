@@ -21,7 +21,7 @@ export default function AdminPage() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!auth) { setLoading(false); return; }
+    if (!auth) return;
     return onAuthStateChanged(auth, async user => {
       setUserUid(user?.uid ?? "");
       if (!user) { setIsAdmin(false); setMfaReady(false); setLoading(false); return; }
@@ -47,6 +47,8 @@ export default function AdminPage() {
     } finally { setLoading(false); }
   }, [filter, isAdmin, mfaReady]);
 
+  // Loading state is intentionally managed by this effect-triggered async request.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadData(); }, [loadData]);
 
   async function changeStatus(tenant: Tenant) {
