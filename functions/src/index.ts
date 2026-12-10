@@ -1032,6 +1032,9 @@ export const updateWorkOrder = onCall({ region, enforceAppCheck: false }, async 
   return await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError("not-found", "Order or job card was not found.");
+    if (role === "staff" && snap.get("createdBy") !== uid && snap.get("assignedStaffUid") !== uid) {
+      throw new HttpsError("permission-denied", "Staff can update only work orders they created or were assigned.");
+    }
     const current = String(snap.get("status") ?? "open");
     const allowed: Record<string, string[]> = {
       start: ["open"], hold: ["in_progress"], resume: ["on_hold"],
