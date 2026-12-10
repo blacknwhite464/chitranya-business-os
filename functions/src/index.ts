@@ -780,6 +780,24 @@ export const updateBooking = onCall({ region, enforceAppCheck: false }, async (r
         return Boolean(leaveStart && leaveEnd && leaveStart < nextEnd && nextStart < leaveEnd);
       });
       if (onApprovedLeave) throw new HttpsError("failed-precondition", "This staff member is on approved leave during the booking time.");
+      const configuredShifts = await tx.get(tenantRef.collection("staffShifts").where("staffUid", "==", targetStaffUid).limit(7));
+      if (!configuredShifts.empty) {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: "Asia/Kathmandu", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+        }).formatToParts(nextStart);
+        const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+        const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(part("weekday"));
+        const startClock = `${part("hour").padStart(2, "0")}:${part("minute").padStart(2, "0")}`;
+        const startMinutes = Number(part("hour")) * 60 + Number(part("minute"));
+        const endMinutes = startMinutes + duration;
+        const shift = configuredShifts.docs.find(item => Number(item.get("dayOfWeek")) === weekday && item.get("active") === true);
+        const shiftEndMinutes = shift ? Number(String(shift.get("endTime")).slice(0, 2)) * 60 + Number(String(shift.get("endTime")).slice(3, 5)) : -1;
+        const shiftStart = shift ? String(shift.get("startTime")) : "";
+        const shiftEnd = shift ? String(shift.get("endTime")) : "";
+        if (!shift || startClock < shiftStart || endMinutes > shiftEndMinutes) {
+          throw new HttpsError("failed-precondition", "The booking must fit inside this staff member's active weekly shift.");
+        }
+      }
     }
     tx.update(bookingRef, update);
     tx.create(auditRef, {
